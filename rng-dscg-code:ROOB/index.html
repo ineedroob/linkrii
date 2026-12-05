@@ -1,297 +1,41 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171717">
-  <title>ROOB RNG</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      color-scheme: dark;
-      --bg: #171717;
-      --line: #454545;
-      --quiet: #858585;
-      --text: #f1f1f1;
-      --result: #f1f1f1;
-    }
-
-    * { box-sizing: border-box; }
-
-    html, body { width: 100%; min-height: 100%; }
-
-    body {
-      min-height: 100svh;
-      margin: 0;
-      display: grid;
-      place-items: center;
-      overflow: hidden;
-      color: var(--text);
-      background: var(--bg);
-      font-family: "Montserrat", Arial, sans-serif;
-    }
-
-    main {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 32px;
-      width: 100%;
-      padding: 24px;
-    }
-
-    .dial {
-      --dial-size: min(56vw, 300px);
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: var(--dial-size);
-      aspect-ratio: 1;
-      border: 1px solid #333;
-      border-radius: 50%;
-    }
-
-    .dial::before,
-    .dial::after {
-      position: absolute;
-      content: "";
-      border: 1px solid #333;
-      border-radius: 50%;
-      pointer-events: none;
-    }
-
-    .dial::before { inset: 12%; }
-    .dial::after { inset: 25%; border-color: #292929; }
-
-    .spinner {
-      position: absolute;
-      inset: 0;
-      border-radius: 50%;
-      pointer-events: none;
-    }
-
-    .ring-inner {
-      position: absolute;
-      inset: 6%;
-      border-color: transparent;
-      background: repeating-conic-gradient(from 0deg, #777 0deg 1deg, transparent 1deg 15deg);
-      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1px), #000 calc(100% - 1px));
-      mask: radial-gradient(farthest-side, transparent calc(100% - 1px), #000 calc(100% - 1px));
-      opacity: .58;
-      pointer-events: none;
-    }
-
-    .spinner.rolling { animation: turn .5s cubic-bezier(.09,.78,.14,1) forwards; }
-
-    @keyframes turn {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(1800deg); }
-    }
-
-    .readout {
-      position: relative;
-      z-index: 1;
-      display: grid;
-      justify-items: center;
-      align-content: center;
-      min-width: 70%;
-      min-height: 96px;
-      text-align: center;
-    }
-
-    .name {
-      max-width: min(76vw, 440px);
-      overflow-wrap: anywhere;
-      color: var(--result);
-      font-size: clamp(21px, 5vw, 34px);
-      font-weight: 700;
-      letter-spacing: .025em;
-      line-height: 1.15;
-      text-transform: uppercase;
-    }
-
-    .odds {
-      min-height: 17px;
-      margin-top: 9px;
-      color: var(--quiet);
-      font-size: 12px;
-      letter-spacing: .18em;
-      line-height: 1.4;
-      text-transform: uppercase;
-    }
-
-    .readout.reveal { animation: reveal .58s cubic-bezier(.15,.8,.25,1) both; }
-
-    @keyframes reveal {
-      0% { opacity: .2; transform: translateY(9px) scale(.94); }
-      64% { opacity: 1; transform: translateY(-2px) scale(1.035); }
-      100% { opacity: 1; transform: translateY(0) scale(1); }
-    }
-
-    .roll-button,
-    .claim-button {
-      min-width: 112px;
-      height: 42px;
-      padding: 0 21px;
-      border: 1px solid #565656;
-      border-radius: 2px;
-      color: var(--text);
-      background: #222;
-      font: inherit;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: .16em;
-      text-decoration: none;
-      text-transform: uppercase;
-      cursor: pointer;
-    }
-
-    .roll-button:hover,
-    .claim-button:hover { background: #2d2d2d; }
-
-    .roll-button:focus-visible,
-    .claim-button:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
-
-    .roll-button:disabled { color: #777; cursor: wait; }
-    .claim-button[hidden] { display: none; }
-
-    @media (max-width: 420px) {
-      main { gap: 26px; }
-      .dial { --dial-size: min(72vw, 280px); }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after {
-        scroll-behavior: auto !important;
-        animation-duration: .01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: .01ms !important;
-      }
-    }
-  </style>
-</head>
-<body>
-  <main>
-    <section class="dial" aria-label="Random aura roll">
-      <div class="spinner" id="spinner" aria-hidden="true">
-      <span class="ring-inner" aria-hidden="true"></span>
-      </div>
-      <div class="readout" id="readout" aria-live="polite" aria-atomic="true">
-        <div class="name" id="name">—</div>
-        <div class="odds" id="odds"></div>
-      </div>
-    </section>
-    <button class="roll-button" id="roll" type="button">Roll</button>
-    <a class="claim-button" id="claim" href="#" target="_blank" rel="noreferrer noopener" hidden>Open gift</a>
-  </main>
-
-  <script>
-    const SUPABASE_URL = "https://cxkgfcwnqrojrarerxgd.supabase.co";
-    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_1aWNAkLwazZQTJQGGDI7rQ_5I3gRqqd";
-
-    const defaultOutcomes = [
-      { name: "Common", odds: "50.000%", color: "#b9bdc4" },
-      { name: "Uncommon", odds: "25.000%", color: "#63bd8b" },
-      { name: "Rare", odds: "12.500%", color: "#579add" },
-      { name: "Epic", odds: "5.000%", color: "#aa78df" },
-      { name: "Legendary", odds: "4.000%", color: "#df9e50" },
-      { name: "Mythic", odds: "3.496%", color: "#d96d8c" }
-    ];
-
-    const spinner = document.getElementById("spinner");
-    const readout = document.getElementById("readout");
-    const nameText = document.getElementById("name");
-    const oddsText = document.getElementById("odds");
-    const rollButton = document.getElementById("roll");
-    const claimButton = document.getElementById("claim");
-    const rollTime = 500;
-    const cooldownTime = 700;
-    let rolling = false;
-    let ticker;
-    let availableOutcomes = defaultOutcomes;
-
-    async function requestOutcome() {
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/roll`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": SUPABASE_PUBLISHABLE_KEY
-        },
-        body: "{}"
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Roll failed.");
-      return result;
-    }
-
-    function displayOutcome(outcome, claimUrl = null) {
-      nameText.textContent = outcome.name;
-      oddsText.textContent = outcome.odds;
-      document.documentElement.style.setProperty("--result", outcome.color);
-      claimButton.hidden = !claimUrl;
-      if (claimUrl) claimButton.href = claimUrl;
-      readout.classList.remove("reveal");
-      void readout.offsetWidth;
-      readout.classList.add("reveal");
-    }
-
-    async function roll() {
-      if (rolling) return;
-      rolling = true;
-      rollButton.disabled = true;
-      claimButton.hidden = true;
-      claimButton.removeAttribute("href");
-      oddsText.textContent = "";
-      readout.classList.remove("reveal");
-
-      const started = performance.now();
-      spinner.classList.remove("rolling");
-      void spinner.offsetWidth;
-      spinner.classList.add("rolling");
-      const outcomeRequest = requestOutcome();
-
-      ticker = window.setInterval(() => {
-        const flicker = availableOutcomes[Math.floor(Math.random() * availableOutcomes.length)];
-        displayOutcome(flicker);
-      }, 70);
-
-      try {
-        const [result] = await Promise.all([
-          outcomeRequest,
-          new Promise(resolve => window.setTimeout(resolve, rollTime))
-        ]);
-        if (Array.isArray(result.availableOutcomes) && result.availableOutcomes.length) {
-          availableOutcomes = result.availableOutcomes;
-        }
-        window.clearInterval(ticker);
-        displayOutcome(result.outcome, result.claimUrl || null);
-      } catch {
-        window.clearInterval(ticker);
-        nameText.textContent = "Try again";
-        oddsText.textContent = "";
-        claimButton.hidden = true;
-        readout.classList.remove("reveal");
-        void readout.offsetWidth;
-        readout.classList.add("reveal");
-      } finally {
-        spinner.classList.remove("rolling");
-        const remainingCooldown = Math.max(0, cooldownTime - (performance.now() - started));
-        window.setTimeout(() => {
-          rollButton.disabled = false;
-          rolling = false;
-        }, remainingCooldown);
-      }
-    }
-
-    rollButton.addEventListener("click", roll);
-    document.addEventListener("keydown", (event) => {
-      if ((event.code === "Space" || event.code === "Enter") && event.target === document.body) {
-        event.preventDefault();
-        roll();
-      }
-    });
-  </script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111"><title>ROOB RNG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#111;--quiet:#888;--text:#f3f3f3;--result:#f3f3f3}*{box-sizing:border-box}body{min-height:100svh;margin:0;display:grid;place-items:center;overflow-x:hidden;color:var(--text);background:var(--bg);font-family:Montserrat,Arial,sans-serif}main{width:100%;padding:24px;display:flex;flex-direction:column;align-items:center;gap:20px}
+.dial{--size:min(68vw,320px);width:var(--size);aspect-ratio:1;position:relative;display:grid;place-items:center;border:1px solid #343434;border-radius:50%}.dial:before,.dial:after{position:absolute;content:"";border:1px solid #303030;border-radius:50%;pointer-events:none}.dial:before{inset:12%}.dial:after{inset:25%;border-color:#282828}
+.spinner{position:absolute;inset:0;border-radius:50%;pointer-events:none}.spinner:before{content:"";position:absolute;inset:6%;border-radius:50%;background:repeating-conic-gradient(#777 0 1deg,transparent 1deg 15deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 1px),#000 calc(100% - 1px));mask:radial-gradient(farthest-side,transparent calc(100% - 1px),#000 calc(100% - 1px));opacity:.68}.rolling-normal{animation:normal-spin .5s cubic-bezier(.09,.78,.14,1) both}.rolling-long{animation:long-spin 2s linear both}.rolling-burst{animation:burst-spin .26s cubic-bezier(.1,.8,.12,1) both}
+@keyframes normal-spin{to{transform:rotate(1800deg)}}@keyframes long-spin{to{transform:rotate(2880deg)}}@keyframes burst-spin{to{transform:rotate(1440deg)}}
+.readout{position:relative;z-index:1;min-width:72%;min-height:100px;display:grid;align-content:center;justify-items:center;text-align:center}.name{max-width:min(76vw,440px);overflow-wrap:anywhere;color:var(--result);font-size:clamp(21px,5vw,34px);font-weight:800;letter-spacing:.025em;line-height:1.15;text-transform:uppercase}.odds{min-height:17px;margin-top:9px;color:var(--quiet);font-size:12px;letter-spacing:.16em;line-height:1.4;text-transform:uppercase}.reveal{animation:reveal .46s cubic-bezier(.15,.8,.25,1) both}@keyframes reveal{0%{opacity:.2;transform:translateY(8px) scale(.94)}65%{opacity:1;transform:translateY(-2px) scale(1.035)}100%{opacity:1;transform:none}}
+button,.claim{min-width:112px;min-height:42px;padding:0 20px;border:1px solid #555;border-radius:2px;color:var(--text);background:#222;font:inherit;font-size:12px;font-weight:700;letter-spacing:.14em;text-decoration:none;text-transform:uppercase;cursor:pointer}button:hover,.claim:hover{background:#2c2c2c}button:focus-visible,.claim:focus-visible{outline:2px solid #eee;outline-offset:4px}button:disabled{color:#777;cursor:wait}.claim[hidden],.panel[hidden]{display:none}
+.inventory-toggle{min-height:34px;min-width:0;padding:0 12px;color:#aaa;border-color:#393939;font-size:10px;letter-spacing:.1em}.panel{width:min(100%,360px);max-height:240px;overflow:auto;border:1px solid #383838;background:#171717;padding:12px}.list{margin:0;padding:0;list-style:none}.list li{display:flex;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px solid #2b2b2b;font-size:12px}.list li:last-child{border:0}.entry-odds{color:#888;text-align:right}.empty,.message{margin:2px;color:#888;font-size:12px}.message{min-height:16px;text-align:center}
+.overlay{position:fixed;z-index:10;inset:0;display:grid;place-items:center;overflow:hidden;background:#000;opacity:0;pointer-events:none}.overlay.active{opacity:1}.overlay.fade{animation:fade-out .38s ease-in forwards}.cracks{position:absolute;width:min(100vw,900px);height:min(100vh,900px)}.cracks path{fill:none;stroke:#eee;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1000;stroke-dashoffset:1000}.overlay.active .cracks path{animation:draw .48s ease-out forwards}.cracks path:nth-child(2){animation-delay:.09s!important}.cracks path:nth-child(3){animation-delay:.15s!important}.cracks path:nth-child(4){animation-delay:.2s!important}.cracks path:nth-child(5){animation-delay:.24s!important}@keyframes draw{to{stroke-dashoffset:0}}
+.shards{position:absolute;inset:0;opacity:0}.shard{position:absolute;left:50%;top:50%;width:30vw;height:35vh;background:#111;border:1px solid #777;clip-path:polygon(50% 50%,0 0,100% 8%);transform:translate(-50%,-50%) scale(.1)}.overlay.burst .shards{opacity:1}.overlay.burst .shard{animation:shatter .56s cubic-bezier(.14,.8,.23,1) forwards}
+.shard:nth-child(1){--x:-65vw;--y:-65vh;--r:-48deg}.shard:nth-child(2){--x:0vw;--y:-75vh;--r:30deg;clip-path:polygon(50% 50%,10% 0,100% 0)}.shard:nth-child(3){--x:68vw;--y:-55vh;--r:72deg}.shard:nth-child(4){--x:75vw;--y:0vh;--r:110deg;clip-path:polygon(50% 50%,100% 0,100% 100%)}.shard:nth-child(5){--x:60vw;--y:62vh;--r:160deg}.shard:nth-child(6){--x:0vw;--y:72vh;--r:210deg;clip-path:polygon(50% 50%,100% 100%,0 100%)}.shard:nth-child(7){--x:-70vw;--y:60vh;--r:250deg}.shard:nth-child(8){--x:-75vw;--y:0vh;--r:300deg}
+@keyframes shatter{to{transform:translate(var(--x),var(--y)) scale(1.4) rotate(var(--r))}}.nitro-text{position:relative;z-index:2;opacity:0;color:#fff;font-size:clamp(30px,8vw,64px);font-weight:800;letter-spacing:.06em;text-transform:uppercase;text-align:center}.overlay.reveal .nitro-text{animation:reveal .5s ease-out forwards}.shake{animation:shake .36s linear}@keyframes shake{0%,100%{transform:translate(0,0)}15%{transform:translate(-9px,4px)}30%{transform:translate(8px,-5px)}45%{transform:translate(-6px,-2px)}60%{transform:translate(7px,4px)}75%{transform:translate(-4px,1px)}}@keyframes fade-out{to{opacity:0;visibility:hidden}}
+@media(max-width:420px){.dial{--size:min(76vw,300px)}main{gap:18px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
+</style></head><body>
+<main><section class="dial" aria-label="Aura roll"><div class="spinner" id="spinner" aria-hidden="true"></div><div class="readout" id="readout" aria-live="polite" aria-atomic="true"><div class="name" id="name">—</div><div class="odds" id="odds"></div></div></section>
+<button id="roll" type="button">Roll</button><a class="claim" id="claim" href="#" target="_blank" rel="noopener noreferrer" hidden>Open gift</a><button class="inventory-toggle" id="inventory-toggle" type="button" aria-expanded="false">Inventory (0)</button>
+<section class="panel" id="panel" aria-label="Aura inventory" hidden><p class="empty" id="empty">No auras rolled yet.</p><ol class="list" id="list"></ol></section><div class="message" id="message" role="status" aria-live="polite"></div></main>
+<div class="overlay" id="overlay" aria-hidden="true"><svg class="cracks" viewBox="0 0 600 600" aria-hidden="true"><path d="M300 300 250 230 270 175 220 120 235 45"/><path d="M300 300 365 240 350 180 405 125 390 50"/><path d="M300 300 240 330 190 310 135 360 55 345"/><path d="M300 300 350 345 400 330 465 380 540 365"/><path d="M300 300 290 380 315 430 285 490 305 565"/></svg><div class="shards" aria-hidden="true"><i class="shard"></i><i class="shard"></i><i class="shard"></i><i class="shard"></i><i class="shard"></i><i class="shard"></i><i class="shard"></i><i class="shard"></i></div><div class="nitro-text" id="nitro-text"></div></div>
+<script>
+const SUPABASE_URL="https://cxkgfcwnqrojrarerxgd.supabase.co",SUPABASE_PUBLISHABLE_KEY="sb_publishable_1aWNAkLwazZQTJQGGDI7rQ_5I3gRqqd";
+const defaults=[{name:"Common",odds:"50.000%",color:"#b9bdc4"},{name:"Uncommon",odds:"25.000%",color:"#63bd8b"},{name:"Rare",odds:"12.500%",color:"#579add"},{name:"Epic",odds:"5.000%",color:"#aa78df"},{name:"Legendary",odds:"4.000%",color:"#df9e50"},{name:"Mythic",odds:"3.496%",color:"#d96d8c"}],$=id=>document.getElementById(id);
+const spinner=$("spinner"),readout=$("readout"),nameText=$("name"),oddsText=$("odds"),rollButton=$("roll"),claimButton=$("claim"),toggle=$("inventory-toggle"),panel=$("panel"),list=$("list"),empty=$("empty"),message=$("message"),overlay=$("overlay"),nitroText=$("nitro-text"),cooldownTime=700,storageKey="roob-dsc-rng-inventory-v1";
+let rolling=false,available=defaults,inventory=loadInventory(),ticker=null,audio=null;
+function loadInventory(){try{const x=JSON.parse(localStorage.getItem(storageKey)||"[]");return Array.isArray(x)?x:[]}catch{return[]}}
+function renderInventory(){toggle.textContent="Inventory ("+inventory.length+")";empty.hidden=inventory.length>0;list.replaceChildren();inventory.slice().reverse().forEach(item=>{const row=document.createElement("li"),a=document.createElement("span"),b=document.createElement("span");a.textContent=item.name;b.textContent=item.odds;b.className="entry-odds";row.append(a,b);list.append(row)})}
+function addInventory(o){inventory.push({name:o.name,odds:o.odds,color:o.color,at:Date.now()});inventory=inventory.slice(-300);try{localStorage.setItem(storageKey,JSON.stringify(inventory))}catch{}renderInventory()}
+function ctx(){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;if(!audio)audio=new C();if(audio.state==="suspended")audio.resume();return audio}
+function tone(f,d,type,v,delay=0){const c=ctx();if(!c)return;const o=c.createOscillator(),g=c.createGain();o.type=type||"sine";o.frequency.setValueAtTime(f,c.currentTime+delay);g.gain.setValueAtTime(v||.04,c.currentTime+delay);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+delay+d);o.connect(g);g.connect(c.destination);o.start(c.currentTime+delay);o.stop(c.currentTime+delay+d)}
+function noise(d,v,cutoff){const c=ctx();if(!c)return;const n=Math.floor(c.sampleRate*d),b=c.createBuffer(1,n,c.sampleRate),data=b.getChannelData(0);for(let i=0;i<n;i++)data[i]=(Math.random()*2-1)*(1-i/n);const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();s.buffer=b;f.type="lowpass";f.frequency.value=cutoff;g.gain.value=v;s.connect(f);f.connect(g);g.connect(c.destination);s.start()}
+function tick(i){tone(420+Math.min(i*18,700),.035,"square",.018)}function wait(ms){return new Promise(r=>setTimeout(r,ms))}
+async function requestOutcome(){const r=await fetch(SUPABASE_URL+"/functions/v1/roll",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY},body:"{}"}),x=await r.json();if(!r.ok)throw new Error(x.error||"Roll failed.");return x}
+function flicker(){const x=available[Math.floor(Math.random()*available.length)];nameText.textContent=x.name;oddsText.textContent="";document.documentElement.style.setProperty("--result",x.color)}
+function show(o,url){nameText.textContent=o.name;oddsText.textContent=o.odds;document.documentElement.style.setProperty("--result",o.color);claimButton.hidden=!url;if(url)claimButton.href=url;readout.classList.remove("reveal");void readout.offsetWidth;readout.classList.add("reveal");tone(510,.1,"sine",.045);tone(760,.18,"triangle",.04,.07)}
+async function revealNitro(name){overlay.className="overlay active";overlay.setAttribute("aria-hidden","false");nitroText.textContent=name;tone(55,.8,"sawtooth",.14);await wait(180);noise(.4,.11,1200);await wait(480);overlay.classList.add("burst");document.body.classList.add("shake");tone(82,.65,"sawtooth",.12);noise(.7,.28,2600);tone(1180,.22,"triangle",.035,.16);await wait(230);overlay.classList.add("reveal");await wait(950);overlay.classList.add("fade");await wait(400);overlay.className="overlay";overlay.setAttribute("aria-hidden","true");document.body.classList.remove("shake")}
+async function finishRoll(o,result,start){if(Array.isArray(result.availableOutcomes)&&result.availableOutcomes.length)available=result.availableOutcomes;const n=Number((o.odds.split(" in ")[1]||"0").replace(/,/g,""));if(n>5000){spinner.className="spinner rolling-long";let i=0;ticker=setInterval(()=>{flicker();tick(i++)},75);await wait(2000);spinner.className="spinner rolling-burst";clearInterval(ticker);ticker=setInterval(()=>{flicker();tick(i++)},25);await wait(260)}else await wait(Math.max(0,500-(performance.now()-start)));clearInterval(ticker);spinner.className="spinner";show(o,result.claimUrl||null);addInventory(o);if(result.claimUrl)await revealNitro(o.name)}
+async function roll(){if(rolling)return;rolling=true;rollButton.disabled=true;claimButton.hidden=true;claimButton.removeAttribute("href");message.textContent="";oddsText.textContent="";readout.classList.remove("reveal");const start=performance.now();spinner.className="spinner rolling-normal";const req=requestOutcome();let i=0;ticker=setInterval(()=>{flicker();tick(i++)},70);try{const result=await req;await finishRoll(result.outcome,result,start)}catch(e){clearInterval(ticker);spinner.className="spinner";nameText.textContent="Try again";oddsText.textContent="";message.textContent=e.message||"Roll failed."}finally{clearInterval(ticker);setTimeout(()=>{rollButton.disabled=false;rolling=false},Math.max(0,cooldownTime-(performance.now()-start)))}}
+toggle.addEventListener("click",()=>{const open=panel.hidden;panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open))});rollButton.addEventListener("click",roll);document.addEventListener("keydown",e=>{if((e.code==="Space"||e.code==="Enter")&&e.target===document.body){e.preventDefault();roll()}});renderInventory();
+</script></body></html>
