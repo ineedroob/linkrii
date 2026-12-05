@@ -1,0 +1,171 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "apikey, authorization, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean };
+
+function randomBelow(max: number): number {
+  const range = 0x1_0000_0000;
+  const limit = range - (range % max);
+  const value = new Uint32Array(1);
+  do crypto.getRandomValues(value); while (value[0] >= limit);
+  return value[0] % max;
+}
+
+function reply(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors, "Content-Type": "application/json" },
+  });
+}
+
+const projectUrl = Deno.env.get("SUPABASE_URL")!;
+const publishableKeys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}");
+const allowedPublishableKey = publishableKeys.default ?? Deno.env.get("SUPABASE_ANON_KEY");
+const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+const adminKey = secretKeys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+async function db(path: string, init: RequestInit = {}): Promise<Response> {
+  if (!adminKey) throw new Error("Missing Supabase server key");
+  return fetch(`${projectUrl}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: adminKey,
+      "Content-Type": "application/json",
+      ...init.headers,
+    },
+  });
+}
+
+function pick(pool: Outcome[]): Outcome {
+  const total = pool.reduce((sum, item) => sum + item.weight, 0);
+  let bucket = randomBelow(total);
+  for (const item of pool) {
+    if (bucket < item.weight) return item;
+    bucket -= item.weight;
+  }
+  return pool[0];
+}
+
+async function claimed(id: string): Promise<boolean> {
+  const res = await db(`roob_rng_prize_claims?select=claimed_at&prize=eq.${id}&limit=1`);
+  if (!res.ok) throw new Error("Prize status lookup failed");
+  const rows = await res.json();
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error("Prize state is missing");
+  return Boolean(rows[0].claimed_at);
+}
+
+async function claim(id: string): Promise<boolean> {
+  const res = await db(`roob_rng_prize_claims?prize=eq.${id}&claimed_at=is.null`, {
+    method: "PATCH",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ claimed_at: new Date().toISOString() }),
+  });
+  if (!res.ok) throw new Error("Prize claim failed");
+  const rows = await res.json();
+  return Array.isArray(rows) && rows.length === 1;
+}
+
+function oneIn(total: number, weight: number): string {
+  const chance = total / weight;
+  const nearest = Math.round(chance);
+  const amount = Math.abs(chance - nearest) < 0.005
+    ? nearest.toLocaleString("en-US")
+    : chance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `1 in ${amount}`;
+}
+
+async function verifiedUser(request: Request): Promise<Record<string, unknown> | null> {
+  const authorization = request.headers.get("Authorization") ?? "";
+  if (!authorization.startsWith("Bearer ") || !allowedPublishableKey) return null;
+  const response = await fetch(`${projectUrl}/auth/v1/user`, {
+    headers: { apikey: allowedPublishableKey, Authorization: authorization },
+  });
+  if (!response.ok) return null;
+  const user = await response.json();
+  if (!user || typeof user.id !== "string" ||
+      !(user.email_confirmed_at || user.confirmed_at)) return null;
+  return user;
+}
+
+Deno.serve(async (request: Request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (request.method !== "POST") return reply({ error: "Method not allowed" }, 405);
+
+  const suppliedKey = request.headers.get("apikey");
+  if (!allowedPublishableKey || suppliedKey !== allowedPublishableKey) {
+    return reply({ error: "Unauthorized" }, 401);
+  }
+
+  const basicGift = Deno.env.get("DISCORD_NITRO_BASIC_GIFT_URL");
+  if (!basicGift) return reply({ error: "Prize service is not configured" }, 503);
+
+  try {
+    const user = await verifiedUser(request);
+    if (!user) return reply({ error: "Sign in with a verified email to roll." }, 401);
+    const hasNitroGift = Boolean(Deno.env.get("DISCORD_NITRO_GIFT_URL"));
+    const basicClaimed = await claimed("nitro_basic");
+    const nitroClaimed = hasNitroGift ? await claimed("nitro") : true;
+
+    const outcomes: Outcome[] = [
+      { id: "common", name: "Common", color: "#b9bdc4", weight: 500000 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) },
+      { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000 },
+      { id: "rare", name: "Rare", color: "#579add", weight: 125000 },
+      { id: "epic", name: "Epic", color: "#aa78df", weight: 50000 },
+      { id: "legendary", name: "Legendary", color: "#df9e50", weight: 40000 },
+      { id: "mythic", name: "Mythic", color: "#d96d8c", weight: hasNitroGift ? 17340 : 17360 },
+      { id: "celestial", name: "Celestial", color: "#ffc878", weight: 10000 },
+      { id: "divine", name: "Divine", color: "#fe7898", weight: 4000 },
+      { id: "eternal", name: "Eternal", color: "#4abbbf", weight: 2000 },
+      { id: "secret", name: "Secret", color: "#b987ff", weight: 1000 },
+      { id: "transcendent", name: "Transcendent", color: "#c5e77a", weight: 400 },
+      { id: "astral", name: "Astral", color: "#e4f0ff", weight: 200 },
+    ];
+    if (!basicClaimed) outcomes.push({ id: "nitro_basic", name: "Nitro Basic", color: "#7289da", weight: 40, prize: true });
+    if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20, prize: true });
+
+    let outcome = pick(outcomes);
+    let claimUrl: string | null = null;
+
+    if (outcome.prize) {
+      if (await claim(outcome.id)) {
+        claimUrl = outcome.id === "nitro_basic" ? basicGift : Deno.env.get("DISCORD_NITRO_GIFT_URL")!;
+      } else {
+        const consumedWeight = outcome.weight;
+        outcomes = outcomes.filter((item) => item.id !== outcome.id);
+        outcomes.find((item) => item.id === "common")!.weight += consumedWeight;
+        outcome = pick(outcomes);
+      }
+    }
+
+    const total = outcomes.reduce((sum, item) => sum + item.weight, 0);
+    const odds = outcome.id === "nitro_basic"
+      ? "1 in 25,000"
+      : outcome.id === "nitro"
+      ? "1 in 50,000"
+      : `${oneIn(total, outcome.weight)}`;
+
+    const availableOutcomes = outcomes.map((item) => ({
+      name: item.name,
+      color: item.color,
+      odds: item.id === "nitro_basic"
+        ? "1 in 25,000"
+        : item.id === "nitro"
+        ? "1 in 50,000"
+        : `${oneIn(total, item.weight)}`,
+    }));
+
+    return reply({
+      outcome: { name: outcome.name, odds, color: outcome.color },
+      claimUrl,
+      availableOutcomes,
+    });
+  } catch (error) {
+    console.error("roll failed", error instanceof Error ? error.message : "unknown");
+    return reply({ error: "Roll failed. Try again." }, 500);
+  }
+});
