@@ -184,21 +184,22 @@
       </div>
     </section>
     <button class="roll-button" id="roll" type="button">Roll</button>
-    <a class="claim-button" id="claim" href="https://discord.gift/f6zkMdHXv3DyPf2G" target="_blank" rel="noreferrer noopener" hidden>Open gift</a>
+    <a class="claim-button" id="claim" href="#" target="_blank" rel="noreferrer noopener" hidden>Open gift</a>
   </main>
 
   <script>
-    const outcomes = [
-      { name: "Common", odds: "1 in 2", weight: 500, color: "#b9bdc4" },
-      { name: "Uncommon", odds: "1 in 4", weight: 250, color: "#63bd8b" },
-      { name: "Rare", odds: "1 in 8", weight: 125, color: "#579add" },
-      { name: "Epic", odds: "1 in 20", weight: 50, color: "#aa78df" },
-      { name: "Legendary", odds: "1 in 25", weight: 40, color: "#df9e50" },
-      { name: "Mythic", odds: "1 in 40", weight: 25, color: "#d96d8c" },
-      { name: "Avatar Decor", odds: "1 in 1,000", weight: 10, color: "#e56ab8", gift: true }
+    const SUPABASE_URL = "https://cxkgfcwnqrojrarerxgd.supabase.co";
+    const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_1aWNAkLwazZQTJQGGDI7rQ_5I3gRqqd";
+
+    const defaultOutcomes = [
+      { name: "Common", odds: "50.000%", color: "#b9bdc4" },
+      { name: "Uncommon", odds: "25.000%", color: "#63bd8b" },
+      { name: "Rare", odds: "12.500%", color: "#579add" },
+      { name: "Epic", odds: "5.000%", color: "#aa78df" },
+      { name: "Legendary", odds: "4.000%", color: "#df9e50" },
+      { name: "Mythic", odds: "3.496%", color: "#d96d8c" }
     ];
 
-    const totalWeight = outcomes.reduce((sum, outcome) => sum + outcome.weight, 0);
     const spinner = document.getElementById("spinner");
     const readout = document.getElementById("readout");
     const nameText = document.getElementById("name");
@@ -209,67 +210,79 @@
     const cooldownTime = 700;
     let rolling = false;
     let ticker;
+    let availableOutcomes = defaultOutcomes;
 
-    function randomBucket() {
-      if (window.crypto && window.crypto.getRandomValues) {
-        const max = 0x100000000;
-        const limit = Math.floor(max / totalWeight) * totalWeight;
-        const value = new Uint32Array(1);
-        do { window.crypto.getRandomValues(value); } while (value[0] >= limit);
-        return value[0] % totalWeight;
-      }
-      return Math.floor(Math.random() * totalWeight);
+    async function requestOutcome() {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/roll`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_PUBLISHABLE_KEY
+        },
+        body: "{}"
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Roll failed.");
+      return result;
     }
 
-    function pickOutcome() {
-      let bucket = randomBucket();
-      for (const outcome of outcomes) {
-        if (bucket < outcome.weight) return outcome;
-        bucket -= outcome.weight;
-      }
-      return outcomes[0];
-    }
-
-    function displayOutcome(outcome, showGift) {
+    function displayOutcome(outcome, claimUrl = null) {
       nameText.textContent = outcome.name;
       oddsText.textContent = outcome.odds;
       document.documentElement.style.setProperty("--result", outcome.color);
-      claimButton.hidden = !(showGift && outcome.gift);
+      claimButton.hidden = !claimUrl;
+      if (claimUrl) claimButton.href = claimUrl;
       readout.classList.remove("reveal");
       void readout.offsetWidth;
       readout.classList.add("reveal");
     }
 
-    function roll() {
+    async function roll() {
       if (rolling) return;
       rolling = true;
       rollButton.disabled = true;
       claimButton.hidden = true;
+      claimButton.removeAttribute("href");
       oddsText.textContent = "";
       readout.classList.remove("reveal");
 
-      const result = pickOutcome();
       const started = performance.now();
       spinner.classList.remove("rolling");
       void spinner.offsetWidth;
       spinner.classList.add("rolling");
+      const outcomeRequest = requestOutcome();
 
       ticker = window.setInterval(() => {
-        const elapsed = performance.now() - started;
-        const progress = Math.min(1, elapsed / rollTime);
-        const flicker = Math.random() < (1 - progress) * .8 + .12;
-        if (flicker) displayOutcome(outcomes[Math.floor(Math.random() * outcomes.length)], false);
-      }, 78);
+        const flicker = availableOutcomes[Math.floor(Math.random() * availableOutcomes.length)];
+        displayOutcome(flicker);
+      }, 70);
 
-      window.setTimeout(() => {
+      try {
+        const [result] = await Promise.all([
+          outcomeRequest,
+          new Promise(resolve => window.setTimeout(resolve, rollTime))
+        ]);
+        if (Array.isArray(result.availableOutcomes) && result.availableOutcomes.length) {
+          availableOutcomes = result.availableOutcomes;
+        }
         window.clearInterval(ticker);
-        displayOutcome(result, true);
+        displayOutcome(result.outcome, result.claimUrl || null);
+      } catch {
+        window.clearInterval(ticker);
+        nameText.textContent = "Try again";
+        oddsText.textContent = "";
+        claimButton.hidden = true;
+        readout.classList.remove("reveal");
+        void readout.offsetWidth;
+        readout.classList.add("reveal");
+      } finally {
         spinner.classList.remove("rolling");
+        const remainingCooldown = Math.max(0, cooldownTime - (performance.now() - started));
         window.setTimeout(() => {
           rollButton.disabled = false;
           rolling = false;
-        }, cooldownTime - rollTime);
-      }, rollTime);
+        }, remainingCooldown);
+      }
     }
 
     rollButton.addEventListener("click", roll);
