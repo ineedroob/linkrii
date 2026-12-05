@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171717">
+  <title>ROOB RNG</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #171717;
+      --line: #454545;
+      --quiet: #858585;
+      --text: #f1f1f1;
+      --result: #f1f1f1;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { width: 100%; min-height: 100%; }
+
+    body {
+      min-height: 100svh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      color: var(--text);
+      background: var(--bg);
+      font-family: "Montserrat", Arial, sans-serif;
+    }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 32px;
+      width: 100%;
+      padding: 24px;
+    }
+
+    .dial {
+      --dial-size: min(56vw, 300px);
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: var(--dial-size);
+      aspect-ratio: 1;
+      border: 1px solid #333;
+      border-radius: 50%;
+    }
+
+    .dial::before,
+    .dial::after {
+      position: absolute;
+      content: "";
+      border: 1px solid #333;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .dial::before { inset: 12%; }
+    .dial::after { inset: 25%; border-color: #292929; }
+
+    .spinner {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+
+    .ring-inner {
+      position: absolute;
+      inset: 6%;
+      border-color: transparent;
+      background: repeating-conic-gradient(from 0deg, #777 0deg 1deg, transparent 1deg 15deg);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1px), #000 calc(100% - 1px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 1px), #000 calc(100% - 1px));
+      opacity: .58;
+      pointer-events: none;
+    }
+
+    .spinner.rolling { animation: turn .5s cubic-bezier(.09,.78,.14,1) forwards; }
+
+    @keyframes turn {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(1800deg); }
+    }
+
+    .readout {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      justify-items: center;
+      align-content: center;
+      min-width: 70%;
+      min-height: 96px;
+      text-align: center;
+    }
+
+    .name {
+      max-width: min(76vw, 440px);
+      overflow-wrap: anywhere;
+      color: var(--result);
+      font-size: clamp(21px, 5vw, 34px);
+      font-weight: 700;
+      letter-spacing: .025em;
+      line-height: 1.15;
+      text-transform: uppercase;
+    }
+
+    .odds {
+      min-height: 17px;
+      margin-top: 9px;
+      color: var(--quiet);
+      font-size: 12px;
+      letter-spacing: .18em;
+      line-height: 1.4;
+      text-transform: uppercase;
+    }
+
+    .readout.reveal { animation: reveal .58s cubic-bezier(.15,.8,.25,1) both; }
+
+    @keyframes reveal {
+      0% { opacity: .2; transform: translateY(9px) scale(.94); }
+      64% { opacity: 1; transform: translateY(-2px) scale(1.035); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .roll-button,
+    .claim-button {
+      min-width: 112px;
+      height: 42px;
+      padding: 0 21px;
+      border: 1px solid #565656;
+      border-radius: 2px;
+      color: var(--text);
+      background: #222;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-decoration: none;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .roll-button:hover,
+    .claim-button:hover { background: #2d2d2d; }
+
+    .roll-button:focus-visible,
+    .claim-button:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; }
+
+    .roll-button:disabled { color: #777; cursor: wait; }
+    .claim-button[hidden] { display: none; }
+
+    @media (max-width: 420px) {
+      main { gap: 26px; }
+      .dial { --dial-size: min(72vw, 280px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="dial" aria-label="Random aura roll">
+      <div class="spinner" id="spinner" aria-hidden="true">
+      <span class="ring-inner" aria-hidden="true"></span>
+      </div>
+      <div class="readout" id="readout" aria-live="polite" aria-atomic="true">
+        <div class="name" id="name">—</div>
+        <div class="odds" id="odds"></div>
+      </div>
+    </section>
+    <button class="roll-button" id="roll" type="button">Roll</button>
+    <a class="claim-button" id="claim" href="https://discord.gift/f6zkMdHXv3DyPf2G" target="_blank" rel="noreferrer noopener" hidden>Open gift</a>
+  </main>
+
+  <script>
+    const outcomes = [
+      { name: "Common", odds: "1 in 2", weight: 500, color: "#b9bdc4" },
+      { name: "Uncommon", odds: "1 in 4", weight: 250, color: "#63bd8b" },
+      { name: "Rare", odds: "1 in 8", weight: 125, color: "#579add" },
+      { name: "Epic", odds: "1 in 20", weight: 50, color: "#aa78df" },
+      { name: "Legendary", odds: "1 in 40", weight: 25, color: "#df9e50" },
+      { name: "Mythic", odds: "1 in 50", weight: 20, color: "#d96d8c" },
+      { name: "Celestial", odds: "1 in 100", weight: 10, color: "#8f7de2" },
+      { name: "Divine", odds: "1 in 125", weight: 8, color: "#ddc56b" },
+      { name: "Cosmic", odds: "1 in 200", weight: 5, color: "#62aeca" },
+      { name: "Transcendent", odds: "1 in 250", weight: 4, color: "#e3e3e3" },
+      { name: "Eternal", odds: "1 in 500", weight: 2, color: "#f1f1f1" },
+      { name: "Avatar Decor", odds: "1 in 1,000", weight: 1, color: "#e56ab8", gift: true }
+    ];
+
+    const totalWeight = outcomes.reduce((sum, outcome) => sum + outcome.weight, 0);
+    const spinner = document.getElementById("spinner");
+    const readout = document.getElementById("readout");
+    const nameText = document.getElementById("name");
+    const oddsText = document.getElementById("odds");
+    const rollButton = document.getElementById("roll");
+    const claimButton = document.getElementById("claim");
+    const rollTime = 500;
+    const cooldownTime = 600;
+    let rolling = false;
+    let ticker;
+
+    function randomBucket() {
+      if (window.crypto && window.crypto.getRandomValues) {
+        const max = 0x100000000;
+        const limit = Math.floor(max / totalWeight) * totalWeight;
+        const value = new Uint32Array(1);
+        do { window.crypto.getRandomValues(value); } while (value[0] >= limit);
+        return value[0] % totalWeight;
+      }
+      return Math.floor(Math.random() * totalWeight);
+    }
+
+    function pickOutcome() {
+      let bucket = randomBucket();
+      for (const outcome of outcomes) {
+        if (bucket < outcome.weight) return outcome;
+        bucket -= outcome.weight;
+      }
+      return outcomes[0];
+    }
+
+    function displayOutcome(outcome, showGift) {
+      nameText.textContent = outcome.name;
+      oddsText.textContent = outcome.odds;
+      document.documentElement.style.setProperty("--result", outcome.color);
+      claimButton.hidden = !(showGift && outcome.gift);
+      readout.classList.remove("reveal");
+      void readout.offsetWidth;
+      readout.classList.add("reveal");
+    }
+
+    function roll() {
+      if (rolling) return;
+      rolling = true;
+      rollButton.disabled = true;
+      claimButton.hidden = true;
+      oddsText.textContent = "";
+      readout.classList.remove("reveal");
+
+      const result = pickOutcome();
+      const started = performance.now();
+      spinner.classList.remove("rolling");
+      void spinner.offsetWidth;
+      spinner.classList.add("rolling");
+
+      ticker = window.setInterval(() => {
+        const elapsed = performance.now() - started;
+        const progress = Math.min(1, elapsed / rollTime);
+        const flicker = Math.random() < (1 - progress) * .8 + .12;
+        if (flicker) displayOutcome(outcomes[Math.floor(Math.random() * outcomes.length)], false);
+      }, 78);
+
+      window.setTimeout(() => {
+        window.clearInterval(ticker);
+        displayOutcome(result, true);
+        spinner.classList.remove("rolling");
+        window.setTimeout(() => {
+          rollButton.disabled = false;
+          rolling = false;
+        }, cooldownTime - rollTime);
+      }, rollTime);
+    }
+
+    rollButton.addEventListener("click", roll);
+    document.addEventListener("keydown", (event) => {
+      if ((event.code === "Space" || event.code === "Enter") && event.target === document.body) {
+        event.preventDefault();
+        roll();
+      }
+    });
+  </script>
+</body>
+</html>
