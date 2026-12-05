@@ -193,14 +193,9 @@
       { name: "Uncommon", odds: "1 in 4", weight: 250, color: "#63bd8b" },
       { name: "Rare", odds: "1 in 8", weight: 125, color: "#579add" },
       { name: "Epic", odds: "1 in 20", weight: 50, color: "#aa78df" },
-      { name: "Legendary", odds: "1 in 40", weight: 25, color: "#df9e50" },
-      { name: "Mythic", odds: "1 in 50", weight: 20, color: "#d96d8c" },
-      { name: "Celestial", odds: "1 in 100", weight: 10, color: "#8f7de2" },
-      { name: "Divine", odds: "1 in 125", weight: 8, color: "#ddc56b" },
-      { name: "Cosmic", odds: "1 in 200", weight: 5, color: "#62aeca" },
-      { name: "Transcendent", odds: "1 in 250", weight: 4, color: "#e3e3e3" },
-      { name: "Eternal", odds: "1 in 500", weight: 2, color: "#f1f1f1" },
-      { name: "Avatar Decor", odds: "1 in 100", weight: 1, color: "#e56ab8", gift: true }
+      { name: "Legendary", odds: "1 in 25", weight: 40, color: "#df9e50" },
+      { name: "Mythic", odds: "1 in 40", weight: 25, color: "#d96d8c" },
+      { name: "Avatar Decor", odds: "1 in 1,000", weight: 10, color: "#e56ab8", gift: true }
     ];
 
     const totalWeight = outcomes.reduce((sum, outcome) => sum + outcome.weight, 0);
@@ -211,7 +206,7 @@
     const rollButton = document.getElementById("roll");
     const claimButton = document.getElementById("claim");
     const rollTime = 500;
-    const cooldownTime = 600;
+    const cooldownTime = 700;
     let rolling = false;
     let ticker;
 
