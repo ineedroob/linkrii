@@ -35,6 +35,7 @@ async function db(path: string, init: RequestInit = {}): Promise<Response> {
     ...init,
     headers: {
       apikey: adminKey,
+      Authorization: `Bearer ${adminKey}`,
       "Content-Type": "application/json",
       ...init.headers,
     },
@@ -111,7 +112,7 @@ Deno.serve(async (request: Request) => {
     const basicClaimed = await claimed("nitro_basic");
     const nitroClaimed = hasNitroGift ? await claimed("nitro") : true;
 
-    const outcomes: Outcome[] = [
+    let outcomes: Outcome[] = [
       { id: "common", name: "Common", color: "#b9bdc4", weight: 500000 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) },
       { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000 },
       { id: "rare", name: "Rare", color: "#579add", weight: 125000 },
