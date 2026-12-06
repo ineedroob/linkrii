@@ -3,10 +3,15 @@
 create table if not exists public.roob_rng_prize_claims (
   prize text primary key check (prize = any (array['nitro_basic'::text, 'nitro'::text, 'nitro_3_months'::text])),
   claimed_at timestamptz,
-  claim_url text
+  claim_url text,
+  claimed_by uuid references auth.users (id) on delete set null
 );
 alter table public.roob_rng_prize_claims
   add column if not exists claim_url text;
+alter table public.roob_rng_prize_claims
+  add column if not exists claimed_by uuid references auth.users (id) on delete set null;
+create index if not exists roob_rng_prize_claims_claimed_by_idx
+  on public.roob_rng_prize_claims (claimed_by);
 alter table public.roob_rng_prize_claims
   drop constraint if exists roob_rng_prize_claims_prize_check;
 alter table public.roob_rng_prize_claims
