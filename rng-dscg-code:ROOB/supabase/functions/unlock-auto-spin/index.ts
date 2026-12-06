@@ -47,7 +47,7 @@ Deno.serve(async (request: Request) => {
     if (!adminKey) return reply({ error: "Unlock service is not configured." }, 503);
     const alreadyUnlocked = await fetch(
       projectUrl + "/rest/v1/roob_rng_auto_spin_unlocks?select=user_id&user_id=eq." + encodeURIComponent(user.id) + "&limit=1",
-      { headers: { apikey: adminKey } },
+      { headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}` } },
     );
     if (!alreadyUnlocked.ok) {
       console.error("auto-spin unlock status lookup failed", alreadyUnlocked.status);
@@ -81,7 +81,7 @@ Deno.serve(async (request: Request) => {
     if (consumed?.valid !== true || Number(consumed?.info?.linkId) !== expectedLinkId) {
       const retryCheck = await fetch(
         projectUrl + "/rest/v1/roob_rng_auto_spin_unlocks?select=user_id&user_id=eq." + encodeURIComponent(user.id) + "&limit=1",
-        { headers: { apikey: adminKey } },
+        { headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}` } },
       );
       if (retryCheck.ok) {
         const rows = await retryCheck.json();
@@ -96,6 +96,7 @@ Deno.serve(async (request: Request) => {
         method: "POST",
         headers: {
           apikey: adminKey,
+          Authorization: `Bearer ${adminKey}`,
           "Content-Type": "application/json",
           Prefer: "resolution=merge-duplicates,return=minimal",
         },
