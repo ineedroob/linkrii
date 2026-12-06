@@ -60,11 +60,11 @@ async function claimed(id: string): Promise<boolean> {
   return Boolean(rows[0].claimed_at);
 }
 
-async function claim(id: string): Promise<{ won: boolean; claimUrl: string | null }> {
+async function claim(id: string, userId: string): Promise<{ won: boolean; claimUrl: string | null }> {
   const res = await db(`roob_rng_prize_claims?prize=eq.${id}&claimed_at=is.null`, {
     method: "PATCH",
     headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ claimed_at: new Date().toISOString() }),
+    body: JSON.stringify({ claimed_at: new Date().toISOString(), claimed_by: userId }),
   });
   if (!res.ok) throw new Error("Prize claim failed");
   const rows = await res.json();
@@ -137,7 +137,7 @@ Deno.serve(async (request: Request) => {
     let claimUrl: string | null = null;
 
     if (outcome.prize) {
-      const claimResult = await claim(outcome.id);
+      const claimResult = await claim(outcome.id, String(user.id));
       if (claimResult.won) {
         claimUrl = outcome.id === "nitro_basic"
           ? basicGift
