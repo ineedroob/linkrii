@@ -44,20 +44,50 @@ Deno.serve(async (request: Request) => {
   try {
     const user = await verifiedUser(request);
     if (!user) return reply({ error: "Sign in with a verified email first." }, 401);
+    if (!adminKey) return reply({ error: "Unlock service is not configured." }, 503);
+    const alreadyUnlocked = await fetch(
+      projectUrl + "/rest/v1/roob_rng_auto_spin_unlocks?select=user_id&user_id=eq." + encodeURIComponent(user.id) + "&limit=1",
+      { headers: { apikey: adminKey } },
+    );
+    if (!alreadyUnlocked.ok) {
+      console.error("auto-spin unlock status lookup failed", alreadyUnlocked.status);
+      return reply({ error: "Could not check your auto-spin unlock. Try again." }, 503);
+    }
+    const existingRows = await alreadyUnlocked.json();
+    if (Array.isArray(existingRows) && existingRows.length > 0) {
+      return reply({ unlocked: true, alreadyUnlocked: true });
+    }
     const body = await request.json().catch(() => ({}));
     const token = typeof body?.token === "string" ? body.token : "";
     if (!/^[A-Za-z0-9-]{16,128}$/.test(token)) {
       return reply({ error: "Checkpoint token is missing or invalid." }, 400);
     }
-    if (!adminKey) return reply({ error: "Unlock service is not configured." }, 503);
-
-    const check = await fetch(
-      `https://work.ink/_api/v2/token/isValid/${encodeURIComponent(token)}?deleteToken=1`,
-    );
+    const validationUrl = `https://work.ink/_api/v2/token/isValid/${encodeURIComponent(token)}`;
+    const check = await fetch(validationUrl);
     if (!check.ok) return reply({ error: "Could not validate the Work.ink checkpoint." }, 502);
     const result = await check.json();
-    if (result?.valid !== true || Number(result?.info?.linkId) !== expectedLinkId) {
+    if (result?.valid !== true) {
       return reply({ error: "That Work.ink checkpoint is invalid or already used." }, 403);
+    }
+    const actualLinkId = Number(result?.info?.linkId);
+    if (actualLinkId !== expectedLinkId) {
+      console.error("Work.ink checkpoint link mismatch", { expectedLinkId, actualLinkId });
+      return reply({ error: "The checkpoint link is misconfigured. Your token was not used; contact Roob." }, 503);
+    }
+
+    const consume = await fetch(`${validationUrl}?deleteToken=1`);
+    if (!consume.ok) return reply({ error: "Could not finalize the Work.ink checkpoint." }, 502);
+    const consumed = await consume.json();
+    if (consumed?.valid !== true || Number(consumed?.info?.linkId) !== expectedLinkId) {
+      const retryCheck = await fetch(
+        projectUrl + "/rest/v1/roob_rng_auto_spin_unlocks?select=user_id&user_id=eq." + encodeURIComponent(user.id) + "&limit=1",
+        { headers: { apikey: adminKey } },
+      );
+      if (retryCheck.ok) {
+        const rows = await retryCheck.json();
+        if (Array.isArray(rows) && rows.length > 0) return reply({ unlocked: true, alreadyUnlocked: true });
+      }
+      return reply({ error: "That Work.ink checkpoint was already used. Start a fresh checkpoint and retry." }, 403);
     }
 
     const saved = await fetch(
