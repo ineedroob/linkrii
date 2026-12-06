@@ -1,3 +1,24 @@
+-- Prize claim state is private to the roll Edge Function. Store redeemable URLs
+-- directly in this table through Supabase; never commit them to this file.
+create table if not exists public.roob_rng_prize_claims (
+  prize text primary key check (prize = any (array['nitro_basic'::text, 'nitro'::text, 'nitro_3_months'::text])),
+  claimed_at timestamptz,
+  claim_url text
+);
+alter table public.roob_rng_prize_claims
+  add column if not exists claim_url text;
+alter table public.roob_rng_prize_claims
+  drop constraint if exists roob_rng_prize_claims_prize_check;
+alter table public.roob_rng_prize_claims
+  add constraint roob_rng_prize_claims_prize_check
+  check (prize = any (array['nitro_basic'::text, 'nitro'::text, 'nitro_3_months'::text]));
+alter table public.roob_rng_prize_claims enable row level security;
+revoke all on table public.roob_rng_prize_claims from anon, authenticated;
+grant select, update on table public.roob_rng_prize_claims to service_role;
+insert into public.roob_rng_prize_claims (prize, claimed_at)
+values ('nitro_basic', null), ('nitro', null), ('nitro_3_months', null)
+on conflict (prize) do nothing;
+
 create table if not exists public.roob_rng_auto_spin_unlocks (
   user_id uuid primary key references auth.users (id) on delete cascade,
   workink_link_id bigint not null,
