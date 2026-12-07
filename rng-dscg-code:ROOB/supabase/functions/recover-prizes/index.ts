@@ -59,6 +59,7 @@ Deno.serve(async (request: Request) => {
         nitro_basic: { name: "Nitro Basic", odds: "1 in 25,000", color: "#7289da" },
         nitro: { name: "Nitro", odds: "1 in 50,000", color: "#5865f2" },
         nitro_3_months: { name: "Nitro (3 Months)", odds: "1 in 5,000", color: "#32104A" },
+        avatar_decor: { name: "Avatar Decor", odds: "1 in 5,000", color: "#8d63d8" },
       };
       const reward = details[row.prize ?? ""];
       if (!reward) return [];
