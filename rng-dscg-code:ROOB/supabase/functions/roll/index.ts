@@ -7,7 +7,7 @@ const cors = {
 };
 
 type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean };
-type RollState = { nitro_basic_claimed: boolean; nitro_claimed: boolean; nitro_3_months_claimed: boolean; avatar_decor_claimed: boolean; name_plate_claimed: boolean; luck_multiplier: number };
+type RollState = { email_confirmed: boolean; nitro_basic_claimed: boolean; nitro_claimed: boolean; nitro_3_months_claimed: boolean; avatar_decor_claimed: boolean; name_plate_claimed: boolean; luck_multiplier: number };
 
 function randomBelow(max: number): number {
   const range = 0x1_0000_0000;
@@ -95,18 +95,20 @@ async function rollState(userId: string): Promise<RollState> {
   return rows[0] as RollState;
 }
 
-async function verifiedUser(request: Request): Promise<Record<string, unknown> | null> {
+// Supabase verifies the JWT at the function gateway (verify_jwt=true).
+function authenticatedUserId(request: Request): string | null {
   const authorization = request.headers.get("Authorization") ?? "";
-  if (!authorization.startsWith("Bearer ") || !allowedPublishableKey) return null;
-  const response = await fetch(`${projectUrl}/auth/v1/user`, {
-    headers: { apikey: allowedPublishableKey, Authorization: authorization },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) return null;
-  const user = await response.json();
-  if (!user || typeof user.id !== "string" ||
-      !(user.email_confirmed_at || user.confirmed_at)) return null;
-  return user;
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  try {
+    const payload = match[1].split(".")[1];
+    if (!payload) return null;
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const claims = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=")));
+    return typeof claims.sub === "string" ? claims.sub : null;
+  } catch {
+    return null;
+  }
 }
 
 Deno.serve(async (request: Request) => {
@@ -122,10 +124,11 @@ Deno.serve(async (request: Request) => {
   if (!basicGift) return reply({ error: "Prize service is not configured" }, 503);
 
   try {
-    const user = await verifiedUser(request);
-    if (!user) return reply({ error: "Sign in with a verified email to roll." }, 401);
+    const userId = authenticatedUserId(request);
+    if (!userId) return reply({ error: "Sign in with a verified email to roll." }, 401);
     const hasNitroGift = Boolean(Deno.env.get("DISCORD_NITRO_GIFT_URL"));
-    const state = await rollState(String(user.id));
+    const state = await rollState(userId);
+    if (!state.email_confirmed) return reply({ error: "Sign in with a verified email to roll." }, 401);
     const basicClaimed = state.nitro_basic_claimed;
     const nitroClaimed = hasNitroGift ? state.nitro_claimed : true;
     const threeMonthClaimed = state.nitro_3_months_claimed;
@@ -168,7 +171,7 @@ Deno.serve(async (request: Request) => {
     if (outcome.prize) {
       const currentTotal = outcomes.reduce((sum, item) => sum + item.weight, 0);
       const winningOdds = oneIn(currentTotal, outcome.weight);
-      const claimResult = await claim(outcome.id, String(user.id), winningOdds);
+      const claimResult = await claim(outcome.id, userId, winningOdds);
       if (claimResult.won) {
         claimUrl = outcome.id === "nitro_basic"
           ? basicGift
