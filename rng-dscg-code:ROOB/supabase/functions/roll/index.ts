@@ -7,6 +7,7 @@ const cors = {
 };
 
 type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean };
+type RollState = { nitro_basic_claimed: boolean; nitro_claimed: boolean; nitro_3_months_claimed: boolean; avatar_decor_claimed: boolean; name_plate_claimed: boolean; luck_multiplier: number };
 
 function randomBelow(max: number): number {
   const range = 0x1_0000_0000;
@@ -31,15 +32,22 @@ const adminKey = secretKeys.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
 
 async function db(path: string, init: RequestInit = {}): Promise<Response> {
   if (!adminKey) throw new Error("Missing Supabase server key");
-  return fetch(`${projectUrl}/rest/v1/${path}`, {
-    ...init,
-    headers: {
-      apikey: adminKey,
-      Authorization: `Bearer ${adminKey}`,
-      "Content-Type": "application/json",
-      ...init.headers,
-    },
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    return await fetch(`${projectUrl}/rest/v1/${path}`, {
+      ...init,
+      headers: {
+        apikey: adminKey,
+        Authorization: `Bearer ${adminKey}`,
+        "Content-Type": "application/json",
+        ...init.headers,
+      },
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function pick(pool: Outcome[]): Outcome {
@@ -52,13 +60,7 @@ function pick(pool: Outcome[]): Outcome {
   return pool[0];
 }
 
-async function claimed(id: string): Promise<boolean> {
-  const res = await db(`roob_rng_prize_claims?select=claimed_at&prize=eq.${id}&limit=1`);
-  if (!res.ok) throw new Error("Prize status lookup failed");
-  const rows = await res.json();
-  if (!Array.isArray(rows) || rows.length !== 1) throw new Error("Prize state is missing");
-  return Boolean(rows[0].claimed_at);
-}
+
 
 async function claim(id: string, userId: string, odds: string): Promise<{ won: boolean; claimUrl: string | null }> {
   const res = await db(`roob_rng_prize_claims?prize=eq.${id}&claimed_at=is.null`, {
@@ -82,14 +84,15 @@ function oneIn(total: number, weight: number): string {
   return `1 in ${amount}`;
 }
 
-async function luckMultiplier(userId: string): Promise<number> {
-  const response = await db(`roob_rng_luck_boosts?select=expires_at,ten_x_expires_at&user_id=eq.${encodeURIComponent(userId)}&limit=1`);
-  if (!response.ok) throw new Error("Luck boost lookup failed");
+async function rollState(userId: string): Promise<RollState> {
+  const response = await db("rpc/get_roob_rng_roll_state", {
+    method: "POST",
+    body: JSON.stringify({ p_user_id: userId }),
+  });
+  if (!response.ok) throw new Error("Roll status lookup failed");
   const rows = await response.json();
-  if (!Array.isArray(rows) || rows.length !== 1) return 1;
-  if (typeof rows[0].ten_x_expires_at === "string" && Date.parse(rows[0].ten_x_expires_at) > Date.now()) return 10;
-  if (typeof rows[0].expires_at === "string" && Date.parse(rows[0].expires_at) > Date.now()) return 2;
-  return 1;
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error("Roll status is missing");
+  return rows[0] as RollState;
 }
 
 async function verifiedUser(request: Request): Promise<Record<string, unknown> | null> {
@@ -97,6 +100,7 @@ async function verifiedUser(request: Request): Promise<Record<string, unknown> |
   if (!authorization.startsWith("Bearer ") || !allowedPublishableKey) return null;
   const response = await fetch(`${projectUrl}/auth/v1/user`, {
     headers: { apikey: allowedPublishableKey, Authorization: authorization },
+    signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) return null;
   const user = await response.json();
@@ -121,12 +125,13 @@ Deno.serve(async (request: Request) => {
     const user = await verifiedUser(request);
     if (!user) return reply({ error: "Sign in with a verified email to roll." }, 401);
     const hasNitroGift = Boolean(Deno.env.get("DISCORD_NITRO_GIFT_URL"));
-    const basicClaimed = await claimed("nitro_basic");
-    const nitroClaimed = hasNitroGift ? await claimed("nitro") : true;
-    const threeMonthClaimed = await claimed("nitro_3_months");
-    const decorClaimed = await claimed("avatar_decor");
-    const namePlateClaimed = await claimed("name_plate");
-    const luckFactor = await luckMultiplier(String(user.id));
+    const state = await rollState(String(user.id));
+    const basicClaimed = state.nitro_basic_claimed;
+    const nitroClaimed = hasNitroGift ? state.nitro_claimed : true;
+    const threeMonthClaimed = state.nitro_3_months_claimed;
+    const decorClaimed = state.avatar_decor_claimed;
+    const namePlateClaimed = state.name_plate_claimed;
+    const luckFactor = state.luck_multiplier;
 
     let outcomes: Outcome[] = [
       { id: "common", name: "Common", color: "#b9bdc4", weight: 499500 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) + (threeMonthClaimed ? 200 : 0) + (decorClaimed ? 200 : 0) + (namePlateClaimed ? 100 : 0) },
