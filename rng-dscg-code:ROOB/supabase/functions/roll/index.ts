@@ -145,6 +145,9 @@ Deno.serve(async (request: Request) => {
           ? Deno.env.get("DISCORD_NITRO_GIFT_URL")!
           : claimResult.claimUrl;
         if (!claimUrl) throw new Error("Won prize has no claim URL");
+        const consumedWeight = outcome.weight;
+        outcomes = outcomes.filter((item) => item.id !== outcome.id);
+        outcomes.find((item) => item.id === "common")!.weight += consumedWeight;
       } else {
         const consumedWeight = outcome.weight;
         outcomes = outcomes.filter((item) => item.id !== outcome.id);
