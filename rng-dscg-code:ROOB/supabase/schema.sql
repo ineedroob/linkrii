@@ -47,6 +47,8 @@ create table if not exists public.roob_rng_luck_boosts (
   workink_link_id bigint not null,
   updated_at timestamptz not null default now()
 );
+alter table public.roob_rng_luck_boosts
+  add column if not exists hundred_x_expires_at timestamptz;
 alter table public.roob_rng_luck_boosts enable row level security;
 revoke all on table public.roob_rng_luck_boosts from anon, authenticated;
 grant select, insert, update on table public.roob_rng_luck_boosts to service_role;
