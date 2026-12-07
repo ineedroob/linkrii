@@ -114,9 +114,10 @@ Deno.serve(async (request: Request) => {
     const basicClaimed = await claimed("nitro_basic");
     const nitroClaimed = hasNitroGift ? await claimed("nitro") : true;
     const threeMonthClaimed = await claimed("nitro_3_months");
+    const decorClaimed = await claimed("avatar_decor");
 
     let outcomes: Outcome[] = [
-      { id: "common", name: "Common", color: "#b9bdc4", weight: 499800 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) + (threeMonthClaimed ? 200 : 0) },
+      { id: "common", name: "Common", color: "#b9bdc4", weight: 499600 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) + (threeMonthClaimed ? 200 : 0) + (decorClaimed ? 200 : 0) },
       { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000 },
       { id: "rare", name: "Rare", color: "#579add", weight: 125000 },
       { id: "epic", name: "Epic", color: "#aa78df", weight: 50000 },
@@ -132,6 +133,7 @@ Deno.serve(async (request: Request) => {
     if (!basicClaimed) outcomes.push({ id: "nitro_basic", name: "Nitro Basic", color: "#7289da", weight: 40, prize: true });
     if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20, prize: true });
     if (!threeMonthClaimed) outcomes.push({ id: "nitro_3_months", name: "Nitro (3 Months)", color: "#32104A", weight: 200, prize: true });
+    if (!decorClaimed) outcomes.push({ id: "avatar_decor", name: "Avatar Decor", color: "#8d63d8", weight: 200, prize: true });
 
     let outcome = pick(outcomes);
     let claimUrl: string | null = null;
@@ -157,7 +159,9 @@ Deno.serve(async (request: Request) => {
     }
 
     const total = outcomes.reduce((sum, item) => sum + item.weight, 0);
-    const odds = outcome.id === "nitro_3_months"
+    const odds = outcome.id === "avatar_decor"
+      ? "1 in 5,000"
+      : outcome.id === "nitro_3_months"
       ? "1 in 5,000"
       : outcome.id === "nitro_basic"
       ? "1 in 25,000"
@@ -168,7 +172,9 @@ Deno.serve(async (request: Request) => {
     const availableOutcomes = outcomes.map((item) => ({
       name: item.name,
       color: item.color,
-      odds: item.id === "nitro_3_months"
+      odds: item.id === "avatar_decor"
+        ? "1 in 5,000"
+        : item.id === "nitro_3_months"
         ? "1 in 5,000"
         : item.id === "nitro_basic"
         ? "1 in 25,000"
