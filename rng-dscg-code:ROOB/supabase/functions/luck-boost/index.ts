@@ -70,7 +70,7 @@ Deno.serve(async (request: Request) => {
     if (consumed?.valid !== true || Number(consumed?.info?.linkId) !== expectedLinkId) {
       return reply({ error: "That Work.ink checkpoint was already used. Start a fresh checkpoint." }, 403);
     }
-    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + 120_000).toISOString();
     const saved = await fetch(`${projectUrl}/rest/v1/roob_rng_luck_boosts?on_conflict=user_id`, {
       method: "POST",
       headers: {
