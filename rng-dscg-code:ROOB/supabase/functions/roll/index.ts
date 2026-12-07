@@ -60,11 +60,11 @@ async function claimed(id: string): Promise<boolean> {
   return Boolean(rows[0].claimed_at);
 }
 
-async function claim(id: string, userId: string): Promise<{ won: boolean; claimUrl: string | null }> {
+async function claim(id: string, userId: string, odds: string): Promise<{ won: boolean; claimUrl: string | null }> {
   const res = await db(`roob_rng_prize_claims?prize=eq.${id}&claimed_at=is.null`, {
     method: "PATCH",
     headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ claimed_at: new Date().toISOString(), claimed_by: userId }),
+    body: JSON.stringify({ claimed_at: new Date().toISOString(), claimed_by: userId, won_odds: odds }),
   });
   if (!res.ok) throw new Error("Prize claim failed");
   const rows = await res.json();
@@ -80,6 +80,14 @@ function oneIn(total: number, weight: number): string {
     ? nearest.toLocaleString("en-US")
     : chance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return `1 in ${amount}`;
+}
+
+async function luckExpiry(userId: string): Promise<string | null> {
+  const response = await db(`roob_rng_luck_boosts?select=expires_at&user_id=eq.${encodeURIComponent(userId)}&limit=1`);
+  if (!response.ok) throw new Error("Luck boost lookup failed");
+  const rows = await response.json();
+  if (!Array.isArray(rows) || rows.length !== 1 || Date.parse(rows[0].expires_at) <= Date.now()) return null;
+  return rows[0].expires_at;
 }
 
 async function verifiedUser(request: Request): Promise<Record<string, unknown> | null> {
@@ -115,9 +123,12 @@ Deno.serve(async (request: Request) => {
     const nitroClaimed = hasNitroGift ? await claimed("nitro") : true;
     const threeMonthClaimed = await claimed("nitro_3_months");
     const decorClaimed = await claimed("avatar_decor");
+    const namePlateClaimed = await claimed("name_plate");
+    const boostExpiresAt = await luckExpiry(String(user.id));
+    const luckActive = Boolean(boostExpiresAt);
 
     let outcomes: Outcome[] = [
-      { id: "common", name: "Common", color: "#b9bdc4", weight: 499600 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) + (threeMonthClaimed ? 200 : 0) + (decorClaimed ? 200 : 0) },
+      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) + (threeMonthClaimed ? 200 : 0) + (decorClaimed ? 200 : 0) + (namePlateClaimed ? 100 : 0) },
       { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000 },
       { id: "rare", name: "Rare", color: "#579add", weight: 125000 },
       { id: "epic", name: "Epic", color: "#aa78df", weight: 50000 },
@@ -134,12 +145,23 @@ Deno.serve(async (request: Request) => {
     if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20, prize: true });
     if (!threeMonthClaimed) outcomes.push({ id: "nitro_3_months", name: "Nitro (3 Months)", color: "#32104A", weight: 200, prize: true });
     if (!decorClaimed) outcomes.push({ id: "avatar_decor", name: "Avatar Decor", color: "#8d63d8", weight: 200, prize: true });
+    if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100, prize: true });
+
+    if (luckActive) {
+      const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000);
+      const extraWeight = luckyOutcomes.reduce((sum, item) => sum + item.weight, 0);
+      if (extraWeight > outcomes.find((item) => item.id === "common")!.weight) throw new Error("Luck boost weight overflow");
+      for (const item of luckyOutcomes) item.weight *= 2;
+      outcomes.find((item) => item.id === "common")!.weight -= extraWeight;
+    }
 
     let outcome = pick(outcomes);
     let claimUrl: string | null = null;
 
     if (outcome.prize) {
-      const claimResult = await claim(outcome.id, String(user.id));
+      const currentTotal = outcomes.reduce((sum, item) => sum + item.weight, 0);
+      const winningOdds = oneIn(currentTotal, outcome.weight);
+      const claimResult = await claim(outcome.id, String(user.id), winningOdds);
       if (claimResult.won) {
         claimUrl = outcome.id === "nitro_basic"
           ? basicGift
@@ -159,28 +181,12 @@ Deno.serve(async (request: Request) => {
     }
 
     const total = outcomes.reduce((sum, item) => sum + item.weight, 0);
-    const odds = outcome.id === "avatar_decor"
-      ? "1 in 5,000"
-      : outcome.id === "nitro_3_months"
-      ? "1 in 5,000"
-      : outcome.id === "nitro_basic"
-      ? "1 in 25,000"
-      : outcome.id === "nitro"
-      ? "1 in 50,000"
-      : `${oneIn(total, outcome.weight)}`;
+    const odds = oneIn(total, outcome.weight);
 
     const availableOutcomes = outcomes.map((item) => ({
       name: item.name,
       color: item.color,
-      odds: item.id === "avatar_decor"
-        ? "1 in 5,000"
-        : item.id === "nitro_3_months"
-        ? "1 in 5,000"
-        : item.id === "nitro_basic"
-        ? "1 in 25,000"
-        : item.id === "nitro"
-        ? "1 in 50,000"
-        : `${oneIn(total, item.weight)}`,
+      odds: oneIn(total, item.weight),
     }));
 
     return reply({
