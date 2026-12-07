@@ -6,7 +6,7 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean };
+type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean; cutscene?: boolean };
 type RollState = { email_confirmed: boolean; nitro_basic_claimed: boolean; nitro_claimed: boolean; nitro_3_months_claimed: boolean; avatar_decor_claimed: boolean; name_plate_claimed: boolean; luck_multiplier: number };
 
 function randomBelow(max: number): number {
@@ -149,17 +149,17 @@ Deno.serve(async (request: Request) => {
       { id: "secret", name: "Secret", color: "#b987ff", weight: 1000000 },
       { id: "transcendent", name: "Transcendent", color: "#c5e77a", weight: 400000 },
       { id: "astral", name: "Astral", color: "#e4f0ff", weight: 200000 },
-      { id: "Flushed", name: "Flushed", color: "#ff8fb3", weight: 81820 },
+      { id: "Flushed", name: "Flushed", color: "#ff8fb3", weight: 81820, cutscene: true },
       { id: "777", name: "777", color: "#ffd84d", weight: 128584 },
-      { id: "solar", name: "Solar", color: "#ffb347", weight: 70215 },
-      { id: "mogged", name: "Mogged", color: "#d9d9df", weight: 59880 },
-      { id: "verity", name: "Verity", color: "#ffe34d", weight: 48309 },
+      { id: "solar", name: "Solar", color: "#ffb347", weight: 70215, cutscene: true },
+      { id: "mogged", name: "Mogged", color: "#d9d9df", weight: 59880, cutscene: true },
+      { id: "verity", name: "Verity", color: "#ffe34d", weight: 48309, cutscene: true },
     ];
-    if (!basicClaimed) outcomes.push({ id: "nitro_basic", name: "Nitro Basic", color: "#7289da", weight: 40000, prize: true });
-    if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20000, prize: true });
+    if (!basicClaimed) outcomes.push({ id: "nitro_basic", name: "Nitro Basic", color: "#7289da", weight: 40000, prize: true, cutscene: true });
+    if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20000, prize: true, cutscene: true });
     if (!threeMonthClaimed) outcomes.push({ id: "nitro_3_months", name: "Nitro (3 Months)", color: "#32104A", weight: 200000, prize: true });
     if (!decorClaimed) outcomes.push({ id: "avatar_decor", name: "Avatar Decor", color: "#8d63d8", weight: 200000, prize: true });
-    if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100000, prize: true });
+    if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100000, prize: true, cutscene: true });
 
     if (luckFactor > 1) {
       const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000000);
@@ -205,7 +205,7 @@ Deno.serve(async (request: Request) => {
     }));
 
     return reply({
-      outcome: { name: outcome.name, odds, color: outcome.color },
+      outcome: { name: outcome.name, odds, color: outcome.color, cutscene: Boolean(outcome.cutscene) },
       claimUrl,
       availableOutcomes,
     });
