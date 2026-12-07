@@ -94,3 +94,32 @@ end;
 $$;
 revoke all on function public.redeem_roob_rng_luck_gift(uuid) from public, anon, authenticated;
 grant execute on function public.redeem_roob_rng_luck_gift(uuid) to service_role;
+
+create or replace function public.get_roob_rng_roll_state(p_user_id uuid)
+returns table (
+  nitro_basic_claimed boolean,
+  nitro_claimed boolean,
+  nitro_3_months_claimed boolean,
+  avatar_decor_claimed boolean,
+  name_plate_claimed boolean,
+  luck_multiplier integer
+)
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select
+    exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro_basic' and claimed_at is not null),
+    exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro' and claimed_at is not null),
+    exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro_3_months' and claimed_at is not null),
+    exists (select 1 from public.roob_rng_prize_claims where prize = 'avatar_decor' and claimed_at is not null),
+    exists (select 1 from public.roob_rng_prize_claims where prize = 'name_plate' and claimed_at is not null),
+    case
+      when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and ten_x_expires_at > now()) then 10
+      when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and expires_at > now()) then 2
+      else 1
+    end;
+$$;
+revoke all on function public.get_roob_rng_roll_state(uuid) from public, anon, authenticated;
+grant execute on function public.get_roob_rng_roll_state(uuid) to service_role;
