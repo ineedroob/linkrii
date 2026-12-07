@@ -49,3 +49,14 @@ alter table public.roob_rng_luck_boosts enable row level security;
 revoke all on table public.roob_rng_luck_boosts from anon, authenticated;
 grant select, insert, update on table public.roob_rng_luck_boosts to service_role;
 comment on table public.roob_rng_luck_boosts is 'Account-bound temporary 2x luck boosts redeemed through a verified Work.ink checkpoint.';
+
+create table if not exists public.roob_rng_inventory_revocations (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  prize text not null,
+  revoked_at timestamptz not null default now(),
+  primary key (user_id, prize)
+);
+alter table public.roob_rng_inventory_revocations enable row level security;
+revoke all on table public.roob_rng_inventory_revocations from anon, authenticated;
+grant select, insert, update on table public.roob_rng_inventory_revocations to service_role;
+comment on table public.roob_rng_inventory_revocations is 'Private markers used to remove revoked one-time gift entries from a user’s local inventory on their next sync.';
