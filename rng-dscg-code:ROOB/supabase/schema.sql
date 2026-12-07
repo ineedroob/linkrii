@@ -43,13 +43,14 @@ create table if not exists public.roob_rng_luck_boosts (
   user_id uuid primary key references auth.users (id) on delete cascade,
   expires_at timestamptz not null,
   ten_x_expires_at timestamptz,
+  hundred_x_expires_at timestamptz,
   workink_link_id bigint not null,
   updated_at timestamptz not null default now()
 );
 alter table public.roob_rng_luck_boosts enable row level security;
 revoke all on table public.roob_rng_luck_boosts from anon, authenticated;
 grant select, insert, update on table public.roob_rng_luck_boosts to service_role;
-comment on table public.roob_rng_luck_boosts is 'Account-bound temporary 2x and 10x luck boosts redeemed through verified Work.ink checkpoints or a one-time gift.';
+comment on table public.roob_rng_luck_boosts is 'Account-bound temporary 2x, 10x, and 100x luck boosts redeemed through verified checkpoints or a one-time gift.';
 
 create table if not exists public.roob_rng_inventory_revocations (
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -85,10 +86,10 @@ begin
   where user_id = p_user_id and claimed_at is null
   returning user_id into v_claimed_user;
   if v_claimed_user is null then return null; end if;
-  insert into public.roob_rng_luck_boosts (user_id, expires_at, ten_x_expires_at, workink_link_id, updated_at)
-  values (p_user_id, 'epoch'::timestamptz, v_expires_at, 5085804, now())
+  insert into public.roob_rng_luck_boosts (user_id, expires_at, ten_x_expires_at, hundred_x_expires_at, workink_link_id, updated_at)
+  values (p_user_id, 'epoch'::timestamptz, null, v_expires_at, 5085804, now())
   on conflict (user_id) do update
-    set ten_x_expires_at = excluded.ten_x_expires_at, updated_at = excluded.updated_at;
+    set hundred_x_expires_at = excluded.hundred_x_expires_at, updated_at = excluded.updated_at;
   return v_expires_at;
 end;
 $$;
@@ -121,6 +122,7 @@ as $$
     exists (select 1 from public.roob_rng_prize_claims where prize = 'avatar_decor' and claimed_at is not null),
     exists (select 1 from public.roob_rng_prize_claims where prize = 'name_plate' and claimed_at is not null),
     case
+      when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and hundred_x_expires_at > now()) then 100
       when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and ten_x_expires_at > now()) then 10
       when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and expires_at > now()) then 2
       else 1
