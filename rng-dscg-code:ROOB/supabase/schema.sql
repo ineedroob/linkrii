@@ -97,6 +97,7 @@ grant execute on function public.redeem_roob_rng_luck_gift(uuid) to service_role
 
 create or replace function public.get_roob_rng_roll_state(p_user_id uuid)
 returns table (
+  email_confirmed boolean,
   nitro_basic_claimed boolean,
   nitro_claimed boolean,
   nitro_3_months_claimed boolean,
@@ -110,6 +111,10 @@ security definer
 set search_path = public, auth
 as $$
   select
+    coalesce((
+      select u.email_confirmed_at is not null or u.confirmed_at is not null
+      from auth.users u where u.id = p_user_id
+    ), false),
     exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro_basic' and claimed_at is not null),
     exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro' and claimed_at is not null),
     exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro_3_months' and claimed_at is not null),
