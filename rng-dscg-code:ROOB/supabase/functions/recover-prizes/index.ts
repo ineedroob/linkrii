@@ -45,7 +45,7 @@ Deno.serve(async (request: Request) => {
     if (!adminKey) return reply({ error: "Gift recovery is not configured." }, 503);
 
     const response = await fetch(
-      `${projectUrl}/rest/v1/roob_rng_prize_claims?select=prize,claim_url&claimed_by=eq.${encodeURIComponent(user.id)}&claimed_at=not.is.null`,
+      `${projectUrl}/rest/v1/roob_rng_prize_claims?select=prize,claim_url,won_odds&claimed_by=eq.${encodeURIComponent(user.id)}&claimed_at=not.is.null`,
       { headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}` } },
     );
     if (!response.ok) {
@@ -54,12 +54,13 @@ Deno.serve(async (request: Request) => {
     }
 
     const rows = await response.json();
-    const rewards = Array.isArray(rows) ? rows.flatMap((row: { prize?: string; claim_url?: string | null }) => {
+    const rewards = Array.isArray(rows) ? rows.flatMap((row: { prize?: string; claim_url?: string | null; won_odds?: string | null }) => {
       const details: Record<string, { name: string; odds: string; color: string; claimUrl?: string }> = {
         nitro_basic: { name: "Nitro Basic", odds: "1 in 25,000", color: "#7289da" },
         nitro: { name: "Nitro", odds: "1 in 50,000", color: "#5865f2" },
         nitro_3_months: { name: "Nitro (3 Months)", odds: "1 in 5,000", color: "#32104A" },
         avatar_decor: { name: "Avatar Decor", odds: "1 in 5,000", color: "#8d63d8" },
+        name_plate: { name: "Name Plate", odds: "1 in 10,000", color: "#d6b4ff" },
       };
       const reward = details[row.prize ?? ""];
       if (!reward) return [];
@@ -69,7 +70,7 @@ Deno.serve(async (request: Request) => {
         ? Deno.env.get("DISCORD_NITRO_GIFT_URL")
         : null);
       if (!url) return [];
-      return [{ id: row.prize, ...reward, claimUrl: url }];
+      return [{ id: row.prize, ...reward, odds: typeof row.won_odds === "string" ? row.won_odds : reward.odds, claimUrl: url }];
     }) : [];
 
     return reply({ rewards });
