@@ -73,7 +73,25 @@ Deno.serve(async (request: Request) => {
       return [{ id: row.prize, ...reward, odds: typeof row.won_odds === "string" ? row.won_odds : reward.odds, claimUrl: url }];
     }) : [];
 
-    return reply({ rewards });
+    const revocationResponse = await fetch(
+      `${projectUrl}/rest/v1/roob_rng_inventory_revocations?select=prize,revoked_at&user_id=eq.${encodeURIComponent(user.id)}`,
+      { headers: { apikey: adminKey, Authorization: `Bearer ${adminKey}` } },
+    );
+    if (!revocationResponse.ok) {
+      console.error("inventory revocation lookup failed", revocationResponse.status);
+      return reply({ error: "Could not sync removed gifts." }, 503);
+    }
+    const revocationRows = await revocationResponse.json();
+    const prizeNames: Record<string, string> = { name_plate: "Name Plate" };
+    const removedRewards = Array.isArray(revocationRows)
+      ? revocationRows.flatMap((row: { prize?: string; revoked_at?: string }) => {
+          const name = prizeNames[row.prize ?? ""];
+          return name && typeof row.revoked_at === "string"
+            ? [{ id: row.prize, name, revokedAt: row.revoked_at }]
+            : [];
+        })
+      : [];
+    return reply({ rewards, removedRewards });
   } catch (error) {
     console.error("gift recovery failed", error instanceof Error ? error.message : "unknown");
     return reply({ error: "Could not recover your gifts." }, 500);
