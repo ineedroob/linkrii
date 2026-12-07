@@ -42,13 +42,14 @@ create policy "Users can read their own auto-spin unlock"
 create table if not exists public.roob_rng_luck_boosts (
   user_id uuid primary key references auth.users (id) on delete cascade,
   expires_at timestamptz not null,
+  ten_x_expires_at timestamptz,
   workink_link_id bigint not null,
   updated_at timestamptz not null default now()
 );
 alter table public.roob_rng_luck_boosts enable row level security;
 revoke all on table public.roob_rng_luck_boosts from anon, authenticated;
 grant select, insert, update on table public.roob_rng_luck_boosts to service_role;
-comment on table public.roob_rng_luck_boosts is 'Account-bound temporary 2x luck boosts redeemed through a verified Work.ink checkpoint.';
+comment on table public.roob_rng_luck_boosts is 'Account-bound temporary 2x and 10x luck boosts redeemed through verified Work.ink checkpoints or a one-time gift.';
 
 create table if not exists public.roob_rng_inventory_revocations (
   user_id uuid not null references auth.users (id) on delete cascade,
@@ -60,3 +61,36 @@ alter table public.roob_rng_inventory_revocations enable row level security;
 revoke all on table public.roob_rng_inventory_revocations from anon, authenticated;
 grant select, insert, update on table public.roob_rng_inventory_revocations to service_role;
 comment on table public.roob_rng_inventory_revocations is 'Private markers used to remove revoked one-time gift entries from a user’s local inventory on their next sync.';
+
+create table if not exists public.roob_rng_luck_gifts (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  claimed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+alter table public.roob_rng_luck_gifts enable row level security;
+revoke all on table public.roob_rng_luck_gifts from anon, authenticated;
+grant select, update on table public.roob_rng_luck_gifts to service_role;
+create or replace function public.redeem_roob_rng_luck_gift(p_user_id uuid)
+returns timestamptz
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_claimed_user uuid;
+  v_expires_at timestamptz := now() + interval '25 seconds';
+begin
+  update public.roob_rng_luck_gifts
+  set claimed_at = now()
+  where user_id = p_user_id and claimed_at is null
+  returning user_id into v_claimed_user;
+  if v_claimed_user is null then return null; end if;
+  insert into public.roob_rng_luck_boosts (user_id, expires_at, ten_x_expires_at, workink_link_id, updated_at)
+  values (p_user_id, 'epoch'::timestamptz, v_expires_at, 5085804, now())
+  on conflict (user_id) do update
+    set ten_x_expires_at = excluded.ten_x_expires_at, updated_at = excluded.updated_at;
+  return v_expires_at;
+end;
+$$;
+revoke all on function public.redeem_roob_rng_luck_gift(uuid) from public, anon, authenticated;
+grant execute on function public.redeem_roob_rng_luck_gift(uuid) to service_role;
