@@ -69,6 +69,8 @@ function state(row: any) {
     hundredXExpiresAt,
     giftAvailable: row.gift_available === true,
     tenXGiftAvailable: row.ten_x_gift_available === true,
+    customGifts: Array.isArray(row.custom_gifts) ? row.custom_gifts : [],
+    activeCustomGifts: Array.isArray(row.active_custom_gifts) ? row.active_custom_gifts : [],
   };
 }
 async function saveCheckpointBoost(userId: string, multiplier: number, current: any) {
@@ -104,6 +106,13 @@ Deno.serve(async (request: Request) => {
     const current = await getLuckState(userId);
     if (current.email_confirmed !== true) return reply({ error: "Sign in with a verified email first." }, 401);
     const body = await request.json().catch(() => ({}));
+
+    if (typeof body?.customGiftId === "string") {
+      if (!/^[0-9a-f-]{36}$/i.test(body.customGiftId)) return reply({ error: "Invalid gift." }, 400);
+      const expiresAt = await callRpc("redeem_roob_rng_custom_luck_gift", { p_user_id: userId, p_gift_id: body.customGiftId });
+      if (typeof expiresAt !== "string") return reply({ error: "This luck gift was already claimed or is not yours." }, 409);
+      return reply(state(await getLuckState(userId)));
+    }
 
     if (body?.gift === true) {
       const giftMultiplier = Number(body?.multiplier ?? 100);
