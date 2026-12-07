@@ -137,27 +137,32 @@ Deno.serve(async (request: Request) => {
     const luckFactor = state.luck_multiplier;
 
     let outcomes: Outcome[] = [
-      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500 + (basicClaimed ? 40 : 0) + (hasNitroGift && nitroClaimed ? 20 : 0) + (threeMonthClaimed ? 200 : 0) + (decorClaimed ? 200 : 0) + (namePlateClaimed ? 100 : 0) },
-      { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000 },
-      { id: "rare", name: "Rare", color: "#579add", weight: 125000 },
-      { id: "epic", name: "Epic", color: "#aa78df", weight: 50000 },
-      { id: "legendary", name: "Legendary", color: "#df9e50", weight: 40000 },
-      { id: "mythic", name: "Mythic", color: "#d96d8c", weight: hasNitroGift ? 17340 : 17360 },
-      { id: "celestial", name: "Celestial", color: "#ffc878", weight: 10000 },
-      { id: "divine", name: "Divine", color: "#fe7898", weight: 4000 },
-      { id: "eternal", name: "Eternal", color: "#4abbbf", weight: 2000 },
-      { id: "secret", name: "Secret", color: "#b987ff", weight: 1000 },
-      { id: "transcendent", name: "Transcendent", color: "#c5e77a", weight: 400 },
-      { id: "astral", name: "Astral", color: "#e4f0ff", weight: 200 },
+      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500000 + (basicClaimed ? 40000 : 0) + (hasNitroGift && nitroClaimed ? 20000 : 0) + (threeMonthClaimed ? 200000 : 0) + (decorClaimed ? 200000 : 0) + (namePlateClaimed ? 100000 : 0) - 388808 },
+      { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000000 },
+      { id: "rare", name: "Rare", color: "#579add", weight: 125000000 },
+      { id: "epic", name: "Epic", color: "#aa78df", weight: 50000000 },
+      { id: "legendary", name: "Legendary", color: "#df9e50", weight: 40000000 },
+      { id: "mythic", name: "Mythic", color: "#d96d8c", weight: hasNitroGift ? 17340000 : 17360000 },
+      { id: "celestial", name: "Celestial", color: "#ffc878", weight: 10000000 },
+      { id: "divine", name: "Divine", color: "#fe7898", weight: 4000000 },
+      { id: "eternal", name: "Eternal", color: "#4abbbf", weight: 2000000 },
+      { id: "secret", name: "Secret", color: "#b987ff", weight: 1000000 },
+      { id: "transcendent", name: "Transcendent", color: "#c5e77a", weight: 400000 },
+      { id: "astral", name: "Astral", color: "#e4f0ff", weight: 200000 },
+      { id: "Flushed", name: "Flushed", color: "#ff8fb3", weight: 81820 },
+      { id: "777", name: "777", color: "#ffd84d", weight: 128584 },
+      { id: "solar", name: "Solar", color: "#ffb347", weight: 70215 },
+      { id: "mogged", name: "Mogged", color: "#d9d9df", weight: 59880 },
+      { id: "verity", name: "Verity", color: "#ffe34d", weight: 48309 },
     ];
-    if (!basicClaimed) outcomes.push({ id: "nitro_basic", name: "Nitro Basic", color: "#7289da", weight: 40, prize: true });
-    if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20, prize: true });
-    if (!threeMonthClaimed) outcomes.push({ id: "nitro_3_months", name: "Nitro (3 Months)", color: "#32104A", weight: 200, prize: true });
-    if (!decorClaimed) outcomes.push({ id: "avatar_decor", name: "Avatar Decor", color: "#8d63d8", weight: 200, prize: true });
-    if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100, prize: true });
+    if (!basicClaimed) outcomes.push({ id: "nitro_basic", name: "Nitro Basic", color: "#7289da", weight: 40000, prize: true });
+    if (hasNitroGift && !nitroClaimed) outcomes.push({ id: "nitro", name: "Nitro", color: "#5865f2", weight: 20000, prize: true });
+    if (!threeMonthClaimed) outcomes.push({ id: "nitro_3_months", name: "Nitro (3 Months)", color: "#32104A", weight: 200000, prize: true });
+    if (!decorClaimed) outcomes.push({ id: "avatar_decor", name: "Avatar Decor", color: "#8d63d8", weight: 200000, prize: true });
+    if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100000, prize: true });
 
     if (luckFactor > 1) {
-      const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000);
+      const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000000);
       const originalRareWeight = luckyOutcomes.reduce((sum, item) => sum + item.weight, 0);
       const extraWeight = originalRareWeight * (luckFactor - 1);
       if (extraWeight > outcomes.find((item) => item.id === "common")!.weight) throw new Error("Luck boost weight overflow");
