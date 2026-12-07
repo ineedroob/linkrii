@@ -82,6 +82,21 @@ create table if not exists public.roob_rng_luck_10x_gifts (
 alter table public.roob_rng_luck_10x_gifts enable row level security;
 revoke all on table public.roob_rng_luck_10x_gifts from anon, authenticated;
 grant select, update on table public.roob_rng_luck_10x_gifts to service_role;
+create table if not exists public.roob_rng_custom_luck_gifts (
+  id uuid primary key default gen_random_uuid(),
+  recipient_id uuid not null references auth.users (id) on delete cascade,
+  created_by uuid not null references auth.users (id),
+  multiplier integer not null check (multiplier between 2 and 100),
+  duration_seconds integer not null check (duration_seconds between 1 and 604800),
+  created_at timestamptz not null default now(),
+  claimed_at timestamptz,
+  expires_at timestamptz
+);
+create index if not exists roob_rng_custom_luck_gifts_pending_idx on public.roob_rng_custom_luck_gifts (recipient_id, created_at) where claimed_at is null;
+create index if not exists roob_rng_custom_luck_gifts_active_idx on public.roob_rng_custom_luck_gifts (recipient_id, expires_at) where claimed_at is not null;
+alter table public.roob_rng_custom_luck_gifts enable row level security;
+revoke all on table public.roob_rng_custom_luck_gifts from anon, authenticated;
+grant select, insert, update on table public.roob_rng_custom_luck_gifts to service_role;
 create or replace function public.redeem_roob_rng_luck_gift(p_user_id uuid)
 returns timestamptz
 language plpgsql
@@ -132,6 +147,34 @@ $;
 revoke all on function public.redeem_roob_rng_luck_10x_gift(uuid) from public, anon, authenticated;
 grant execute on function public.redeem_roob_rng_luck_10x_gift(uuid) to service_role;
 
+create or replace function public.send_roob_rng_custom_luck_gift(p_admin_user_id uuid,p_recipient_email text,p_multiplier integer,p_duration_seconds integer)
+returns uuid language plpgsql security definer set search_path=public,auth as $
+declare v_recipient_id uuid; v_gift_id uuid; v_email text:=lower(trim(coalesce(p_recipient_email,'')));
+begin
+  if not exists(select 1 from auth.users where id=p_admin_user_id and lower(email)='ineedroob@gmail.com' and (email_confirmed_at is not null or confirmed_at is not null)) then
+    raise exception using errcode='42501',message='Admin access denied.';
+  end if;
+  if p_multiplier is null or p_multiplier<2 or p_multiplier>100 then raise exception using errcode='22023',message='Multiplier must be between 2 and 100.'; end if;
+  if p_duration_seconds is null or p_duration_seconds<1 or p_duration_seconds>604800 then raise exception using errcode='22023',message='Duration must be between 1 second and 7 days.'; end if;
+  select id into v_recipient_id from auth.users where lower(email)=v_email limit 1;
+  if v_recipient_id is null then raise exception using errcode='P0002',message='No RoobRNG account exists for that email.'; end if;
+  insert into public.roob_rng_custom_luck_gifts(recipient_id,created_by,multiplier,duration_seconds) values(v_recipient_id,p_admin_user_id,p_multiplier,p_duration_seconds) returning id into v_gift_id;
+  return v_gift_id;
+end; $;
+revoke all on function public.send_roob_rng_custom_luck_gift(uuid,text,integer,integer) from public,anon,authenticated;
+grant execute on function public.send_roob_rng_custom_luck_gift(uuid,text,integer,integer) to service_role;
+
+create or replace function public.redeem_roob_rng_custom_luck_gift(p_user_id uuid,p_gift_id uuid)
+returns timestamptz language plpgsql security definer set search_path=public,auth as $
+declare v_expires_at timestamptz;
+begin
+  update public.roob_rng_custom_luck_gifts set claimed_at=now(),expires_at=now()+duration_seconds*interval '1 second'
+  where id=p_gift_id and recipient_id=p_user_id and claimed_at is null returning expires_at into v_expires_at;
+  return v_expires_at;
+end; $;
+revoke all on function public.redeem_roob_rng_custom_luck_gift(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.redeem_roob_rng_custom_luck_gift(uuid,uuid) to service_role;
+
 create or replace function public.get_roob_rng_roll_state(p_user_id uuid)
 returns table (
   email_confirmed boolean,
@@ -157,43 +200,31 @@ as $$
     exists (select 1 from public.roob_rng_prize_claims where prize = 'nitro_3_months' and claimed_at is not null),
     exists (select 1 from public.roob_rng_prize_claims where prize = 'avatar_decor' and claimed_at is not null),
     exists (select 1 from public.roob_rng_prize_claims where prize = 'name_plate' and claimed_at is not null),
-    case
-      when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and hundred_x_expires_at > now()) then 100
-      when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and ten_x_expires_at > now()) then 10
-      when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and expires_at > now()) then 2
-      else 1
-    end;
+    greatest(
+      case
+        when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and hundred_x_expires_at > now()) then 100
+        when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and ten_x_expires_at > now()) then 10
+        when exists (select 1 from public.roob_rng_luck_boosts where user_id = p_user_id and expires_at > now()) then 2
+        else 1
+      end,
+      coalesce((select max(multiplier) from public.roob_rng_custom_luck_gifts where recipient_id=p_user_id and claimed_at is not null and expires_at>now()),1)
+    );
 $$;
 revoke all on function public.get_roob_rng_roll_state(uuid) from public, anon, authenticated;
 grant execute on function public.get_roob_rng_roll_state(uuid) to service_role;
 
 drop function if exists public.get_roob_rng_luck_state(uuid);
 create function public.get_roob_rng_luck_state(p_user_id uuid)
-returns table (
-  email_confirmed boolean,
-  two_x_expires_at timestamptz,
-  ten_x_expires_at timestamptz,
-  hundred_x_expires_at timestamptz,
-  gift_available boolean,
-  ten_x_gift_available boolean
-)
-language sql
-stable
-security definer
-set search_path = public, auth
-as $$
-  select
-    coalesce((select u.email_confirmed_at is not null or u.confirmed_at is not null
-      from auth.users u where u.id = p_user_id), false),
-    b.expires_at,
-    b.ten_x_expires_at,
-    b.hundred_x_expires_at,
-    exists (select 1 from public.roob_rng_luck_gifts g
-      where g.user_id = p_user_id and g.claimed_at is null),
-    exists (select 1 from public.roob_rng_luck_10x_gifts g
-      where g.user_id = p_user_id and g.claimed_at is null)
-  from (values (p_user_id)) as requested(user_id)
-  left join public.roob_rng_luck_boosts b on b.user_id = requested.user_id;
+returns table(email_confirmed boolean,two_x_expires_at timestamptz,ten_x_expires_at timestamptz,hundred_x_expires_at timestamptz,gift_available boolean,ten_x_gift_available boolean,custom_gifts jsonb,active_custom_gifts jsonb)
+language sql stable security definer set search_path=public,auth as $$
+  select coalesce((select u.email_confirmed_at is not null or u.confirmed_at is not null from auth.users u where u.id=p_user_id),false),
+    b.expires_at,b.ten_x_expires_at,b.hundred_x_expires_at,
+    exists(select 1 from public.roob_rng_luck_gifts g where g.user_id=p_user_id and g.claimed_at is null),
+    exists(select 1 from public.roob_rng_luck_10x_gifts g where g.user_id=p_user_id and g.claimed_at is null),
+    coalesce((select jsonb_agg(jsonb_build_object('id',g.id,'multiplier',g.multiplier,'durationSeconds',g.duration_seconds) order by g.created_at desc) from public.roob_rng_custom_luck_gifts g where g.recipient_id=p_user_id and g.claimed_at is null),'[]'::jsonb),
+    coalesce((select jsonb_agg(jsonb_build_object('multiplier',g.multiplier,'expiresAt',g.expires_at) order by g.multiplier desc,g.expires_at desc) from public.roob_rng_custom_luck_gifts g where g.recipient_id=p_user_id and g.claimed_at is not null and g.expires_at>now()),'[]'::jsonb)
+  from (values(p_user_id)) requested(user_id)
+  left join public.roob_rng_luck_boosts b on b.user_id=requested.user_id;
 $$;
-revoke all on function public.get_roob_rng_luck_state(uuid) from public, anon, authenticated;
+revoke all on function public.get_roob_rng_luck_state(uuid) from public,anon,authenticated;
 grant execute on function public.get_roob_rng_luck_state(uuid) to service_role;
