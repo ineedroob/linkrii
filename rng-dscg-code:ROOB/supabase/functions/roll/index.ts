@@ -185,10 +185,15 @@ Deno.serve(async (request: Request) => {
     if (luckFactor > 1) {
       const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000000);
       const originalRareWeight = luckyOutcomes.reduce((sum, item) => sum + item.weight, 0);
-      const extraWeight = originalRareWeight * (luckFactor - 1);
-      if (extraWeight > outcomes.find((item) => item.id === "common")!.weight) throw new Error("Luck boost weight overflow");
-      for (const item of luckyOutcomes) item.weight *= luckFactor;
-      outcomes.find((item) => item.id === "common")!.weight -= extraWeight;
+      const common = outcomes.find((item) => item.id === "common")!;
+      const effectiveFactor = Math.min(luckFactor, 1 + Math.floor(common.weight * 0.5) / Math.max(1, originalRareWeight));
+      let addedWeight = 0;
+      for (const item of luckyOutcomes) {
+        const boostedWeight = Math.floor(item.weight * effectiveFactor);
+        addedWeight += boostedWeight - item.weight;
+        item.weight = boostedWeight;
+      }
+      common.weight -= addedWeight;
     }
 
     let outcome = pick(outcomes);
