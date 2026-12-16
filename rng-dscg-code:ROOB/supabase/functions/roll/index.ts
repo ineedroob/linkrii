@@ -6,7 +6,7 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean; cutscene?: boolean };
+type Outcome = { id: string; name: string; color: string; weight: number; prize?: boolean; cutscene?: boolean; extraPrize?: boolean; claimUrl?: string };
 type RollState = { email_confirmed: boolean; nitro_basic_claimed: boolean; nitro_claimed: boolean; nitro_3_months_claimed: boolean; avatar_decor_claimed: boolean; name_plate_claimed: boolean; luck_multiplier: number };
 
 function randomBelow(max: number): number {
@@ -75,6 +75,21 @@ async function claim(id: string, userId: string, odds: string): Promise<{ won: b
   return { won: true, claimUrl: typeof value === "string" ? value : null };
 }
 
+async function extraPrizes(): Promise<Array<{id:string;prize_type:string;display_name:string;claim_url:string;weight:number;color:string}>> {
+ const response=await db("roob_rng_extra_prize_claims?select=id,prize_type,display_name,claim_url,weight,color&claimed_at=is.null");
+ if(!response.ok)throw new Error("Extra prize lookup failed");
+ return await response.json();
+}
+async function claimExtra(id:string,userId:string,odds:string):Promise<{won:boolean;claimUrl:string|null}> {
+ const response=await db(`roob_rng_extra_prize_claims?id=eq.${encodeURIComponent(id)}&claimed_at=is.null`,{
+  method:"PATCH",headers:{Prefer:"return=representation"},
+  body:JSON.stringify({claimed_at:new Date().toISOString(),claimed_by:userId})
+ });
+ if(!response.ok)throw new Error("Extra prize claim failed");
+ const rows=await response.json();
+ if(!Array.isArray(rows)||rows.length!==1)return {won:false,claimUrl:null};
+ return {won:true,claimUrl:typeof rows[0].claim_url==="string"?rows[0].claim_url:null};
+}
 function oneIn(total: number, weight: number): string {
   const chance = total / weight;
   const nearest = Math.round(chance);
@@ -137,7 +152,7 @@ Deno.serve(async (request: Request) => {
     const luckFactor = state.luck_multiplier;
 
     let outcomes: Outcome[] = [
-      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500000 + (basicClaimed ? 40000 : 0) + (hasNitroGift && nitroClaimed ? 20000 : 0) + (threeMonthClaimed ? 200000 : 0) + (decorClaimed ? 200000 : 0) + (namePlateClaimed ? 100000 : 0) - 388808 },
+      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500000 + (basicClaimed ? 40000 : 0) + (hasNitroGift && nitroClaimed ? 20000 : 0) + (threeMonthClaimed ? 200000 : 0) + (decorClaimed ? 200000 : 0) + (namePlateClaimed ? 100000 : 0) - 622142 },
       { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000000 },
       { id: "rare", name: "Rare", color: "#579add", weight: 125000000 },
       { id: "epic", name: "Epic", color: "#aa78df", weight: 50000000 },
@@ -161,6 +176,12 @@ Deno.serve(async (request: Request) => {
     if (!decorClaimed) outcomes.push({ id: "avatar_decor", name: "Avatar Decor", color: "#8d63d8", weight: 200000, prize: true });
     if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100000, prize: true, cutscene: true });
 
+    const extraRows = await extraPrizes();
+    for (const prize of extraRows) outcomes.push({
+      id: prize.id, name: prize.display_name, color: prize.color, weight: prize.weight,
+      prize: true, cutscene: true, extraPrize: true, claimUrl: prize.claim_url,
+    });
+
     if (luckFactor > 1) {
       const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000000);
       const originalRareWeight = luckyOutcomes.reduce((sum, item) => sum + item.weight, 0);
@@ -176,13 +197,13 @@ Deno.serve(async (request: Request) => {
     if (outcome.prize) {
       const currentTotal = outcomes.reduce((sum, item) => sum + item.weight, 0);
       const winningOdds = oneIn(currentTotal, outcome.weight);
-      const claimResult = await claim(outcome.id, userId, winningOdds);
+      const claimResult = outcome.extraPrize ? await claimExtra(outcome.id, userId, winningOdds) : await claim(outcome.id, userId, winningOdds);
       if (claimResult.won) {
         claimUrl = outcome.id === "nitro_basic"
           ? basicGift
           : outcome.id === "nitro"
           ? Deno.env.get("DISCORD_NITRO_GIFT_URL")!
-          : claimResult.claimUrl;
+           : outcome.extraPrize ? claimResult.claimUrl : claimResult.claimUrl;
         if (!claimUrl) throw new Error("Won prize has no claim URL");
         const consumedWeight = outcome.weight;
         outcomes = outcomes.filter((item) => item.id !== outcome.id);
