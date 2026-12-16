@@ -86,7 +86,7 @@ create table if not exists public.roob_rng_custom_luck_gifts (
   id uuid primary key default gen_random_uuid(),
   recipient_id uuid not null references auth.users (id) on delete cascade,
   created_by uuid not null references auth.users (id),
-  multiplier integer not null check (multiplier between 2 and 100),
+  multiplier integer not null check (multiplier between 2 and 1000000),
   duration_seconds integer not null check (duration_seconds between 1 and 604800),
   created_at timestamptz not null default now(),
   claimed_at timestamptz,
@@ -154,7 +154,7 @@ begin
   if not exists(select 1 from auth.users where id=p_admin_user_id and lower(email)='ineedroob@gmail.com' and (email_confirmed_at is not null or confirmed_at is not null)) then
     raise exception using errcode='42501',message='Admin access denied.';
   end if;
-  if p_multiplier is null or p_multiplier<2 or p_multiplier>100 then raise exception using errcode='22023',message='Multiplier must be between 2 and 100.'; end if;
+  if p_multiplier is null or p_multiplier<2 or p_multiplier>1000000 then raise exception using errcode='22023',message='Multiplier must be between 2 and 1,000,000.'; end if;
   if p_duration_seconds is null or p_duration_seconds<1 or p_duration_seconds>604800 then raise exception using errcode='22023',message='Duration must be between 1 second and 7 days.'; end if;
   select id into v_recipient_id from auth.users where lower(email)=v_email limit 1;
   if v_recipient_id is null then raise exception using errcode='P0002',message='No RoobRNG account exists for that email.'; end if;
