@@ -22,8 +22,8 @@ Deno.serve(async(request:Request)=>{
  const recipientEmail=typeof body?.recipientEmail==="string"?body.recipientEmail.trim():"";
  const multiplier=Number(body?.multiplier);
  const durationSeconds=Number(body?.durationSeconds);
- if(!recipientEmail||recipientEmail.length>320||!Number.isInteger(multiplier)||multiplier<2||multiplier>100||!Number.isInteger(durationSeconds)||durationSeconds<1||durationSeconds>604800)
-  return reply({error:"Use a registered account email, 2×–100×, and a duration from 1 second to 7 days."},400);
+ if(!recipientEmail||recipientEmail.length>320||!Number.isInteger(multiplier)||multiplier<2||multiplier>1000000||!Number.isInteger(durationSeconds)||durationSeconds<1||durationSeconds>604800)
+  return reply({error:"Use a registered account email, 2×–1,000,000×, and a duration from 1 second to 7 days."},400);
  try{
   const response=await fetch(`${projectUrl}/rest/v1/rpc/send_roob_rng_custom_luck_gift`,{
    method:"POST",
