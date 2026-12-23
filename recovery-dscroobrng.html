@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111">
+<title>ROOB RNG: Recover account</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font-family:system-ui,sans-serif}
+  main{width:min(340px,90vw)}
+  input,button{box-sizing:border-box;width:100%;padding:12px;margin-top:10px;border-radius:8px;border:1px solid #444;font-size:16px}
+  input{background:#1c1c1c;color:#eee}
+  button{background:#eee;color:#111;font-weight:600;cursor:pointer}
+  button:disabled{opacity:.5}
+  a{color:#9cf}
+  [hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+  <h1>Recover account</h1>
+
+  <form id="emailForm">
+    <input id="email" type="email" placeholder="Your email" autocomplete="email" required>
+    <button>Send code</button>
+  </form>
+
+  <form id="codeForm" hidden>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from email" required>
+    <button>Log in</button>
+    <button type="button" id="back">Use a different email / resend</button>
+  </form>
+
+  <p id="msg" role="status"></p>
+  <p><a href="/rng-dscg-code%3AROOB/">Back to ROOB RNG</a></p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+  const db = supabase.createClient(
+    "https://cxkgfcwnqrojrarerxgd.supabase.co",
+    "sb_publishable_1aWNAkLwazZQTJQGGDI7rQ_5I3gRqqd"
+  );
+  const $ = id => document.getElementById(id);
+  let email = "";
+
+  function busy(form, on) {
+    form.querySelectorAll("button").forEach(b => b.disabled = on);
+  }
+
+  $("emailForm").onsubmit = async e => {
+    e.preventDefault();
+    email = $("email").value.trim();
+    busy(e.target, true);
+    $("msg").textContent = "Sending...";
+    const { error } = await db.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: false }   // recovery only, never makes new accounts
+    });
+    busy(e.target, false);
+    if (error && error.status === 429) {
+      $("msg").textContent = "Too many tries. Wait a bit and try again.";
+      return;
+    }
+    if (error && !/signups not allowed/i.test(error.message)) {
+      $("msg").textContent = "Couldn't send the code. Try again later.";
+      console.error(error);
+      return;
+    }
+    $("emailForm").hidden = true;
+    $("codeForm").hidden = false;
+    $("msg").textContent = "If that email has an account, a code is on its way.";
+  };
+
+  $("codeForm").onsubmit = async e => {
+    e.preventDefault();
+    busy(e.target, true);
+    $("msg").textContent = "Checking...";
+    const { error } = await db.auth.verifyOtp({
+      email,
+      token: $("code").value.trim(),
+      type: "email"
+    });
+    if (error) {
+      busy(e.target, false);
+      $("msg").textContent = "That code is wrong or expired.";
+      return;
+    }
+    $("msg").textContent = "Logged in! Taking you to the game...";
+    location.href = "/rng-dscg-code%3AROOB/";
+  };
+
+  $("back").onclick = () => {
+    $("codeForm").hidden = true;
+    $("emailForm").hidden = false;
+    $("code").value = "";
+    $("msg").textContent = "";
+  };
+</script>
+</body>
+</html>
