@@ -21,6 +21,9 @@ li b{font-size:1.15rem}
 li span{color:var(--mute);overflow-wrap:anywhere}
 li span.on{color:var(--go);font-weight:700}
 #status{color:var(--mute)}
+#more{display:grid;justify-items:center;gap:8px;padding:16px;color:var(--mute)}
+#more button{background:var(--row);color:var(--ink);border-color:var(--line)}
+body{overflow-anchor:none}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -41,6 +44,7 @@ li span.on{color:var(--go);font-weight:700}
 </div>
 <p id="status"></p>
 <ul id="list"></ul>
+<div id="more" hidden><button id="load-older">Load older rolls</button><span id="more-status"></span></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
@@ -62,64 +66,144 @@ $('verify').onclick = async () => {
 };
 $('out').onclick = async () => { await sb.auth.signOut(); load(); };
 
-let latest = 0;
-async function load() {
-  const run = ++latest;
-  const { data: { session } } = await sb.auth.getSession();
-  const owner = session?.user.email === OWNER;
-  $('login').hidden = owner;
-  $('filters').hidden = !owner;
-  if (!owner) {
-    $('list').replaceChildren();
-    if (session) say('This account can’t view rolls. Sign in with the owner email.');
-    return;
-  }
-  let q = sb.from('roob_rng_roll_log').select('*').order('id', { ascending: false }).limit(200);
-  // ilike with no wildcards = exact match, ignoring case
-  if ($('rarity').value) q = q.ilike('rarity', $('rarity').value);
-  const oddsInput = $('odds-filter').value.trim();
-  if (oddsInput) {
-    const valid = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(oddsInput);
-    const amount = Number(oddsInput.replace(/,/g, ''));
-    if (!valid || !Number.isFinite(amount) || amount < 1 || amount > 1e12) {
-      $('list').replaceChildren();
-      return say('Enter a valid 1 in number, such as 1,000.');
-    }
+const PAGE_SIZE = 200;
+let generation = 0, filters = null, newest = null, oldest = null;
+let count = 0, more = false, loadingOlder = false, refreshing = false, initializing = false;
+
+function readFilters() {
+  const value = $('odds-filter').value.trim();
+  let odds = null;
+  if (value) {
+    const valid = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value);
+    const amount = Number(value.replace(/,/g, ''));
+    if (!valid || !Number.isFinite(amount) || amount < 1 || amount > 1e12) return null;
     const digits = Number.isInteger(amount) ? 0 : 2;
-    const formatted = amount.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-    const plain = amount.toFixed(digits);
-    q = q.in('odds', [...new Set(['1 in ' + formatted, '1 in ' + plain])]);
+    odds = [...new Set([
+      '1 in ' + amount.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }),
+      '1 in ' + amount.toFixed(digits)
+    ])];
   }
   const who = $('who').value.trim().replace(/[\\%_*]/g, '\\$&');
-  if (who) q = q.ilike('email', `%${who}%`);
-  const { data, error } = await q;
-  if (run !== latest) return;
-  if (error) return say('Couldn’t load rolls: ' + error.message);
-  say(data.length ? `Showing ${data.length} newest matching rolls.` : 'No matching rolls yet.');
-  $('list').replaceChildren(...data.map(row => {
-    const li = document.createElement('li');
-    li.style.borderColor = row.color;
-    const add = (tag, text, cls) => {
-      const el = document.createElement(tag);
-      el.textContent = text;
-      if (cls) el.className = cls;
-      li.append(el);
-    };
-    const boost = Number(row.luck_multiplier);
-    add('b', row.rarity);
-    add('span', new Date(row.rolled_at).toLocaleTimeString());
-    add('span', row.email ?? row.user_id);
-    add('span', boost > 1 ? `${boost}x luck on` : 'No boost', boost > 1 ? 'on' : '');
-    add('span', row.odds);
-    return li;
-  }));
+  return { rarity: $('rarity').value, odds, who };
+}
+function query(f) {
+  let q = sb.from('roob_rng_roll_log').select('*');
+  if (f.rarity) q = q.ilike('rarity', f.rarity);
+  if (f.odds) q = q.in('odds', f.odds);
+  if (f.who) q = q.ilike('email', '%' + f.who + '%');
+  return q;
+}
+function renderRow(row) {
+  const li = document.createElement('li');
+  li.style.borderColor = row.color;
+  const add = (tag, text, cls) => {
+    const el = document.createElement(tag);
+    el.textContent = text ?? '';
+    if (cls) el.className = cls;
+    li.append(el);
+  };
+  const boost = Number(row.luck_multiplier);
+  add('b', row.rarity);
+  add('span', new Date(row.rolled_at).toLocaleTimeString());
+  add('span', row.email ?? row.user_id);
+  add('span', boost > 1 ? boost + 'x luck on' : 'No boost', boost > 1 ? 'on' : '');
+  add('span', row.odds);
+  return li;
+}
+function updateStatus() {
+  say(count ? 'Showing ' + count.toLocaleString() + ' matching rolls.' : 'No matching rolls yet.');
+  $('more').hidden = !more;
+}
+async function load() {
+  const run = ++generation;
+  filters = null; newest = oldest = null; count = 0; more = false;
+  loadingOlder = refreshing = false; initializing = true;
+  $('list').replaceChildren(); $('more').hidden = true; $('more-status').textContent = '';
+  const { data: { session } } = await sb.auth.getSession();
+  if (run !== generation) return;
+  const owner = session?.user.email === OWNER;
+  $('login').hidden = owner; $('filters').hidden = !owner;
+  if (!owner) {
+    initializing = false;
+    say(session ? 'This account can’t view rolls. Sign in with the owner email.' : '');
+    return;
+  }
+  const f = readFilters();
+  if (!f) { initializing = false; return say('Enter a valid 1 in number, such as 1,000.'); }
+  filters = f;
+  say('Loading rolls…');
+  const { data, error } = await query(f).order('id', { ascending: false }).limit(PAGE_SIZE);
+  if (run !== generation) return;
+  initializing = false;
+  if (error) { filters = null; return say('Couldn’t load rolls: ' + error.message); }
+  if (data.length) {
+    newest = data[0].id; oldest = data[data.length - 1].id;
+    $('list').append(...data.map(renderRow)); count = data.length;
+  }
+  more = data.length === PAGE_SIZE;
+  updateStatus();
+}
+async function loadOlder() {
+  if (!filters || !more || loadingOlder || initializing || oldest === null) return;
+  const run = generation, cursor = oldest, f = filters;
+  loadingOlder = true; $('load-older').disabled = true; $('more-status').textContent = 'Loading…';
+  try {
+    const { data, error } = await query(f).lt('id', cursor).order('id', { ascending: false }).limit(PAGE_SIZE);
+    if (run !== generation) return;
+    if (error) { $('more-status').textContent = 'Couldn’t load older rolls. Try again.'; return; }
+    if (data.length) {
+      $('list').append(...data.map(renderRow)); count += data.length;
+      oldest = data[data.length - 1].id;
+    }
+    more = data.length === PAGE_SIZE;
+    $('more-status').textContent = '';
+    updateStatus();
+  } finally {
+    if (run === generation) { loadingOlder = false; $('load-older').disabled = false; }
+  }
+}
+async function refreshNew() {
+  if (!filters || initializing || refreshing || document.hidden) return;
+  if (newest === null) { await load(); return; }
+  const run = generation, f = filters;
+  refreshing = true;
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (run !== generation) return;
+    if (session?.user.email !== OWNER) { await load(); return; }
+    // Read forward in batches so a busy period cannot create gaps.
+    for (let batch = 0; batch < 5; batch++) {
+      const { data, error } = await query(f).gt('id', newest).order('id', { ascending: true }).limit(PAGE_SIZE);
+      if (run !== generation || error || !data.length) return;
+      const before = document.documentElement.scrollHeight;
+      $('list').prepend(...data.slice().reverse().map(renderRow));
+      newest = data[data.length - 1].id; count += data.length;
+      if (oldest === null) oldest = data[0].id;
+      if (window.scrollY > 0) window.scrollBy(0, document.documentElement.scrollHeight - before);
+      updateStatus();
+      if (data.length < PAGE_SIZE) return;
+    }
+  } finally {
+    if (run === generation) refreshing = false;
+  }
+}
+$('load-older').onclick = loadOlder;
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) loadOlder();
+  }, { rootMargin: '300px' });
+  observer.observe($('more'));
 }
 $('rarity').onchange = load;
-$('who').oninput = load;
-let oddsDebounce;
-$('odds-filter').oninput = () => { clearTimeout(oddsDebounce); oddsDebounce = setTimeout(load, 250); };
+let filterDebounce;
+function queueFilter() {
+  ++generation; filters = null;
+  clearTimeout(filterDebounce); filterDebounce = setTimeout(load, 250);
+}
+$('who').oninput = queueFilter;
+$('odds-filter').oninput = queueFilter;
 load();
-setInterval(() => { if (!document.hidden) load(); }, 3000);
+setInterval(refreshNew, 3000);
 </script>
 </body>
 </html>
