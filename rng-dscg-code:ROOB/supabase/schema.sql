@@ -228,3 +228,15 @@ language sql stable security definer set search_path=public,auth as $$
 $$;
 revoke all on function public.get_roob_rng_luck_state(uuid) from public,anon,authenticated;
 grant execute on function public.get_roob_rng_luck_state(uuid) to service_role;
+
+-- ApAI token vouchers. Keep the signing key server-side.
+create table if not exists public.roob_apai_reward_key (id integer primary key check (id=1), secret text not null);
+alter table public.roob_apai_reward_key enable row level security;
+revoke all on public.roob_apai_reward_key from public, anon, authenticated;
+grant select on public.roob_apai_reward_key to service_role;
+insert into public.roob_apai_reward_key(id,secret) values (1,replace(gen_random_uuid()::text,'-','') || replace(gen_random_uuid()::text,'-','')) on conflict (id) do nothing;
+create table if not exists public.roob_apai_vouchers (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade, created_at timestamptz not null default now());
+create index if not exists roob_apai_vouchers_user_idx on public.roob_apai_vouchers(user_id,created_at);
+alter table public.roob_apai_vouchers enable row level security;
+revoke all on public.roob_apai_vouchers from public, anon, authenticated;
+grant select,insert on public.roob_apai_vouchers to service_role;
