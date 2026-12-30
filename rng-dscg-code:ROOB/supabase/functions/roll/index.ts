@@ -126,6 +126,33 @@ function authenticatedUserId(request: Request): string | null {
   }
 }
 
+
+async function voucherAction(action: string, id: unknown, userId: string): Promise<Response> {
+  if (action === "list_apai_vouchers") {
+    const r=await db("roob_apai_vouchers?select=id,created_at&user_id=eq."+encodeURIComponent(userId)+"&order=created_at.desc");
+    if(!r.ok) throw new Error("Voucher lookup failed");
+    return reply({vouchers:await r.json()});
+  }
+  if(typeof id!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return reply({error:"Invalid gift."},400);
+  const r=await db("roob_apai_vouchers?select=id&id=eq."+id+"&user_id=eq."+encodeURIComponent(userId));
+  if(!r.ok) throw new Error("Voucher lookup failed");
+  const rows=await r.json(); if(!rows.length) return reply({error:"Gift not found."},404);
+  const k=await db("roob_apai_reward_key?select=secret&id=eq.1");
+  if(!k.ok) throw new Error("Key lookup failed");
+  const keys=await k.json(); if(!keys[0]?.secret) throw new Error("Missing reward key");
+  const encoder=new TextEncoder(), nonce=id.toLowerCase().replace(/-/g,"");
+  const key=await crypto.subtle.importKey("raw",encoder.encode(keys[0].secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const mac=new Uint8Array(await crypto.subtle.sign("HMAC",key,encoder.encode("rng-v1:"+nonce+":250")));
+  const signature=Array.from(mac.slice(0,16),b=>b.toString(16).padStart(2,"0")).join("");
+  return reply({code:"rng-"+nonce+"-"+signature});
+}
+async function createApaiVoucher(userId:string):Promise<string> {
+  const r=await db("roob_apai_vouchers",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify({user_id:userId})});
+  if(!r.ok) throw new Error("Voucher creation failed");
+  const rows=await r.json(); if(!rows[0]?.id) throw new Error("Voucher missing");
+  return rows[0].id;
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (request.method !== "POST") return reply({ error: "Method not allowed" }, 405);
@@ -144,6 +171,9 @@ Deno.serve(async (request: Request) => {
     const hasNitroGift = Boolean(Deno.env.get("DISCORD_NITRO_GIFT_URL"));
     const state = await rollState(userId);
     if (!state.email_confirmed) return reply({ error: "Sign in with a verified email to roll." }, 401);
+    let payload: {action?:string; id?:unknown}={};
+    try { payload=await request.json(); } catch {}
+    if(payload.action==="list_apai_vouchers" || payload.action==="open_apai_voucher") return await voucherAction(payload.action,payload.id,userId);
     const basicClaimed = state.nitro_basic_claimed;
     const nitroClaimed = hasNitroGift ? state.nitro_claimed : true;
     const threeMonthClaimed = state.nitro_3_months_claimed;
@@ -207,6 +237,7 @@ Deno.serve(async (request: Request) => {
 
     let outcome = pick(outcomes);
     let claimUrl: string | null = null;
+    let voucherId: string | null = null;
 
     if (outcome.prize) {
       const currentTotal = outcomes.reduce((sum, item) => sum + item.weight, 0);
@@ -230,6 +261,7 @@ Deno.serve(async (request: Request) => {
       }
     }
 
+    if(outcome.id==="ap_ai_tokens_250") voucherId=await createApaiVoucher(userId);
     const total = outcomes.reduce((sum, item) => sum + item.weight, 0);
     const odds = oneIn(total, outcome.weight);
 
@@ -242,6 +274,7 @@ Deno.serve(async (request: Request) => {
     return reply({
       outcome: { name: outcome.name, odds, color: outcome.color, cutscene: (cutsceneGroups.get(outcome.id) ?? "none") !== "none", cutsceneGroup: cutsceneGroups.get(outcome.id) ?? "none" },
       claimUrl,
+      voucherId,
       availableOutcomes,
     });
   } catch (error) {
