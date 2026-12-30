@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ROOB RNG live rolls</title>
+<style>
+:root{color-scheme:dark;--bg:#1a1a1c;--ink:#ececee;--row:#262629;--mute:#a2a2a8;--line:#3b3b40;--go:#c9c9cf}
+body{margin:0;padding:24px 16px;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:760px;margin:auto}
+h1{font-size:1.9rem;margin:0 0 16px}
+input,select,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--row);color:var(--ink)}
+button{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.bar input{flex:1;min-width:180px}
+ul{list-style:none;padding:0;margin:0}
+li{background:var(--row);border-left:10px solid;border-radius:4px;padding:10px 12px;margin-bottom:6px;display:grid;grid-template-columns:1fr auto;gap:2px 12px}
+li b{font-size:1.15rem}
+li span{color:var(--mute);overflow-wrap:anywhere}
+li span.on{color:var(--go);font-weight:700}
+#status{color:var(--mute)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Live rolls</h1>
+<div id="login" class="bar">
+  <input id="mail" type="email" value="ineedroob@gmail.com" aria-label="Your email">
+  <button id="send">Email me a code</button>
+  <input id="code" inputmode="numeric" placeholder="Code from email" aria-label="Code from email">
+  <button id="verify">Sign in</button>
+</div>
+<div id="filters" class="bar" hidden>
+  <select id="rarity" aria-label="Rarity"><option value="">All rarities</option></select>
+  <input id="who" type="search" placeholder="Filter by email" aria-label="Filter by email">
+  <button id="out">Sign out</button>
+</div>
+<p id="status"></p>
+<ul id="list"></ul>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const OWNER = 'ineedroob@gmail.com';
+const sb = supabase.createClient('https://cxkgfcwnqrojrarerxgd.supabase.co', 'sb_publishable_1aWNAkLwazZQTJQGGDI7rQ_5I3gRqqd');
+const $ = id => document.getElementById(id);
+const say = t => $('status').textContent = t;
+
+['Common','Uncommon','Rare','Epic','Legendary','Mythic','Celestial','Divine','Eternal','Secret','Transcendent','Astral','Flushed','777','solar','mogged','verity','Nitro Basic','Nitro','Nitro (3 Months)','Avatar Decor','Avatar Decor (Huss Huss)','Name Plate']
+  .forEach(r => $('rarity').add(new Option(r, r.match(/^[a-z]/) ? r[0].toUpperCase() + r.slice(1) : r)));
+
+$('send').onclick = async () => {
+  const { error } = await sb.auth.signInWithOtp({ email: $('mail').value.trim(), options: { shouldCreateUser: false, emailRedirectTo: location.href.split('#')[0] } });
+  say(error ? error.message : 'Check your email.');
+};
+$('verify').onclick = async () => {
+  const { error } = await sb.auth.verifyOtp({ email: $('mail').value.trim(), token: $('code').value.trim(), type: 'email' });
+  if (error) say(error.message); else load();
+};
+$('out').onclick = async () => { await sb.auth.signOut(); load(); };
+
+let latest = 0;
+async function load() {
+  const run = ++latest;
+  const { data: { session } } = await sb.auth.getSession();
+  const owner = session?.user.email === OWNER;
+  $('login').hidden = owner;
+  $('filters').hidden = !owner;
+  if (!owner) {
+    $('list').replaceChildren();
+    if (session) say('This account can’t view rolls. Sign in with the owner email.');
+    return;
+  }
+  let q = sb.from('roob_rng_roll_log').select('*').order('id', { ascending: false }).limit(200);
+  // ilike with no wildcards = exact match, ignoring case
+  if ($('rarity').value) q = q.ilike('rarity', $('rarity').value);
+  const who = $('who').value.trim().replace(/[\\%_*]/g, '\\$&');
+  if (who) q = q.ilike('email', `%${who}%`);
+  const { data, error } = await q;
+  if (run !== latest) return;
+  if (error) return say('Couldn’t load rolls: ' + error.message);
+  say(data.length ? `Showing ${data.length} newest matching rolls.` : 'No matching rolls yet.');
+  $('list').replaceChildren(...data.map(row => {
+    const li = document.createElement('li');
+    li.style.borderColor = row.color;
+    const add = (tag, text, cls) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      if (cls) el.className = cls;
+      li.append(el);
+    };
+    const boost = Number(row.luck_multiplier);
+    add('b', row.rarity);
+    add('span', new Date(row.rolled_at).toLocaleTimeString());
+    add('span', row.email ?? row.user_id);
+    add('span', boost > 1 ? `${boost}x luck on` : 'No boost', boost > 1 ? 'on' : '');
+    add('span', row.odds);
+  }));
+}
+$('rarity').onchange = load;
+$('who').oninput = load;
+load();
+setInterval(() => { if (!document.hidden) load(); }, 3000);
+</script>
+</body>
+</html>
