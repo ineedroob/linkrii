@@ -122,7 +122,8 @@ function renderRow(row) {
   add('span', new Date(row.rolled_at).toLocaleTimeString());
   add('span', row.email ?? row.user_id);
   add('span', boost > 1 ? boost + 'x luck on' : 'No boost', boost > 1 ? 'on' : '');
-  add('span', row.odds);
+  const match=String(row.odds||'').match(/^1 in ([\d,.]+)$/i);
+  add('span', match ? '1 in ' + Math.ceil(Number(match[1].replace(/,/g,''))).toLocaleString('en-US') : row.odds);
   return li;
 }
 function updateStatus() {
