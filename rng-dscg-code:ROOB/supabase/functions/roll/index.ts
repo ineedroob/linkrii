@@ -99,14 +99,6 @@ function oneIn(total: number, weight: number): string {
   return `1 in ${amount}`;
 }
 
-async function checkRollLimit(userId:string):Promise<{allowed:boolean;blocked_until:string|null}> {
- const response=await db("rpc/check_roob_rng_roll_limit",{method:"POST",body:JSON.stringify({p_user_id:userId})});
- if(!response.ok)throw new Error("Roll limit lookup failed");
- const rows=await response.json();
- if(!Array.isArray(rows)||rows.length!==1)throw new Error("Roll limit state missing");
- return rows[0];
-}
-
 async function rollState(userId: string): Promise<RollState> {
   const response = await db("rpc/get_roob_rng_roll_state", {
     method: "POST",
@@ -152,11 +144,6 @@ Deno.serve(async (request: Request) => {
     const hasNitroGift = Boolean(Deno.env.get("DISCORD_NITRO_GIFT_URL"));
     const state = await rollState(userId);
     if (!state.email_confirmed) return reply({ error: "Sign in with a verified email to roll." }, 401);
-    const limit = await checkRollLimit(userId);
-    if (!limit.allowed) {
-      if (limit.blocked_until) return reply({ error: "hey. no using an autoclicker, thats mean :(", code: "roll_timeout", blockedUntil: limit.blocked_until }, 429);
-      return reply({ error: "Please wait before rolling again.", code: "roll_too_fast" }, 429);
-    }
     const basicClaimed = state.nitro_basic_claimed;
     const nitroClaimed = hasNitroGift ? state.nitro_claimed : true;
     const threeMonthClaimed = state.nitro_3_months_claimed;
@@ -165,7 +152,7 @@ Deno.serve(async (request: Request) => {
     const luckFactor = state.luck_multiplier;
 
     let outcomes: Outcome[] = [
-      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500000 + (basicClaimed ? 40000 : 0) + (hasNitroGift && nitroClaimed ? 20000 : 0) + (threeMonthClaimed ? 200000 : 0) + (decorClaimed ? 200000 : 0) + (namePlateClaimed ? 100000 : 0) - 622142 },
+      { id: "common", name: "Common", color: "#b9bdc4", weight: 499500000 + (basicClaimed ? 40000 : 0) + (hasNitroGift && nitroClaimed ? 20000 : 0) + (threeMonthClaimed ? 200000 : 0) + (decorClaimed ? 200000 : 0) + (namePlateClaimed ? 100000 : 0) - 788808 },
       { id: "uncommon", name: "Uncommon", color: "#63bd8b", weight: 250000000 },
       { id: "rare", name: "Rare", color: "#579add", weight: 125000000 },
       { id: "epic", name: "Epic", color: "#aa78df", weight: 50000000 },
@@ -177,6 +164,7 @@ Deno.serve(async (request: Request) => {
       { id: "secret", name: "Secret", color: "#b987ff", weight: 1000000 },
       { id: "transcendent", name: "Transcendent", color: "#c5e77a", weight: 400000 },
       { id: "astral", name: "Astral", color: "#e4f0ff", weight: 200000 },
+      { id: "ap_ai_tokens_250", name: "250 APAI TOKENS", color: "#8ce6ff", weight: 400000 },
       { id: "Flushed", name: "Flushed", color: "#ff8fb3", weight: 81820, cutscene: true },
       { id: "777", name: "777", color: "#ffd84d", weight: 128584 },
       { id: "solar", name: "Solar", color: "#ffb347", weight: 70215, cutscene: true },
@@ -190,10 +178,18 @@ Deno.serve(async (request: Request) => {
     if (!namePlateClaimed) outcomes.push({ id: "name_plate", name: "Name Plate", color: "#d6b4ff", weight: 100000, prize: true, cutscene: true });
 
     const extraRows = await extraPrizes();
+    outcomes.find(item => item.id === "common")!.weight -= extraRows.reduce((sum, item) => sum + item.weight, 0);
     for (const prize of extraRows) outcomes.push({
       id: prize.id, name: prize.display_name, color: prize.color, weight: prize.weight,
       prize: true, cutscene: true, extraPrize: true, claimUrl: prize.claim_url,
     });
+
+    const baseTotal = outcomes.reduce((sum, item) => sum + item.weight, 0);
+    const cutsceneGroups = new Map(outcomes.map(item => {
+      const oneIn = Math.round(baseTotal / item.weight);
+      const group = oneIn >= 10000 ? "cinematic" : oneIn >= 5000 ? "shatter" : oneIn >= 1000 ? "long" : "none";
+      return [item.id, group] as const;
+    }));
 
     if (luckFactor > 1) {
       const luckyOutcomes = outcomes.filter((item) => item.id !== "common" && item.weight <= 1000000);
@@ -244,7 +240,7 @@ Deno.serve(async (request: Request) => {
     }));
 
     return reply({
-      outcome: { name: outcome.name, odds, color: outcome.color, cutscene: Boolean(outcome.cutscene) },
+      outcome: { name: outcome.name, odds, color: outcome.color, cutscene: (cutsceneGroups.get(outcome.id) ?? "none") !== "none", cutsceneGroup: cutsceneGroups.get(outcome.id) ?? "none" },
       claimUrl,
       availableOutcomes,
     });
