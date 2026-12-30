@@ -96,6 +96,7 @@ async function load() {
     add('span', row.email ?? row.user_id);
     add('span', boost > 1 ? `${boost}x luck on` : 'No boost', boost > 1 ? 'on' : '');
     add('span', row.odds);
+    return li;
   }));
 }
 $('rarity').onchange = load;
