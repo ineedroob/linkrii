@@ -99,6 +99,14 @@ function oneIn(total: number, weight: number): string {
   return `1 in ${amount}`;
 }
 
+async function checkRollLimit(userId:string):Promise<{allowed:boolean;blocked_until:string|null}> {
+ const response=await db("rpc/check_roob_rng_roll_limit",{method:"POST",body:JSON.stringify({p_user_id:userId})});
+ if(!response.ok)throw new Error("Roll limit lookup failed");
+ const rows=await response.json();
+ if(!Array.isArray(rows)||rows.length!==1)throw new Error("Roll limit state missing");
+ return rows[0];
+}
+
 async function rollState(userId: string): Promise<RollState> {
   const response = await db("rpc/get_roob_rng_roll_state", {
     method: "POST",
@@ -144,6 +152,11 @@ Deno.serve(async (request: Request) => {
     const hasNitroGift = Boolean(Deno.env.get("DISCORD_NITRO_GIFT_URL"));
     const state = await rollState(userId);
     if (!state.email_confirmed) return reply({ error: "Sign in with a verified email to roll." }, 401);
+    const limit = await checkRollLimit(userId);
+    if (!limit.allowed) {
+      if (limit.blocked_until) return reply({ error: "hey. no using an autoclicker, thats mean :(", code: "roll_timeout", blockedUntil: limit.blocked_until }, 429);
+      return reply({ error: "Please wait before rolling again.", code: "roll_too_fast" }, 429);
+    }
     const basicClaimed = state.nitro_basic_claimed;
     const nitroClaimed = hasNitroGift ? state.nitro_claimed : true;
     const threeMonthClaimed = state.nitro_3_months_claimed;
