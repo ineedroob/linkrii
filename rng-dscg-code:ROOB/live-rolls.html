@@ -25,6 +25,11 @@ li span.on{color:var(--go);font-weight:700}
 #more button{background:var(--row);color:var(--ink);border-color:var(--line)}
 body{overflow-anchor:none}
 [hidden]{display:none!important}
+#admin-panel{background:var(--row);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+#admin-panel form{display:grid;gap:10px;margin-bottom:16px}
+#admin-panel label{display:grid;gap:4px}
+#admin-panel h2,#admin-panel h3{margin:0 0 10px}
+#admin-panel button{justify-self:start}
 </style>
 </head>
 <body>
@@ -40,8 +45,17 @@ body{overflow-anchor:none}
   <select id="rarity" aria-label="Rarity"><option value="">All rarities</option></select>
   <input id="odds-filter" type="text" inputmode="decimal" placeholder="1 in …" aria-label="Filter by exact odds, 1 in">
   <input id="who" type="search" placeholder="Filter by email" aria-label="Filter by email">
+  <button id="admin-toggle" hidden aria-expanded="false">Admin gifts</button>
   <button id="out">Sign out</button>
 </div>
+<section id="admin-panel" hidden><h2>Admin gifts</h2>
+<form id="gift-form"><label>Account email <input id="gift-email" type="email" required></label>
+<label>Luck multiplier <input id="gift-multiplier" type="number" min="2" max="1000000" step="1" value="10" required></label>
+<label>Duration <input id="gift-duration" type="number" min="1" step="1" value="25" required></label>
+<label>Unit <select id="gift-unit"><option value="1">Seconds</option><option value="60">Minutes</option><option value="3600">Hours</option><option value="86400">Days</option></select></label>
+<button type="submit">Send gift</button></form>
+<h3>Set next roll</h3><form id="force-form"><label>Account email <input id="force-email" type="email" required></label>
+<label>Rarity <select id="force-rarity"><option value="common">Common</option><option value="uncommon">Uncommon</option><option value="rare">Rare</option><option value="epic">Epic</option><option value="legendary">Legendary</option><option value="mythic">Mythic</option><option value="celestial">Celestial</option><option value="divine">Divine</option><option value="eternal">Eternal</option><option value="secret">Secret</option><option value="transcendent">Transcendent</option><option value="astral">Astral</option><option value="Flushed">Flushed</option><option value="777">777</option><option value="solar">Solar</option><option value="mogged">Mogged</option><option value="verity">Verity</option><option value="nitro_basic">Nitro Basic</option><option value="nitro">Nitro</option><option value="nitro_3_months">Nitro (3 Months)</option><option value="avatar_decor">Avatar Decor</option><option value="name_plate">Name Plate</option></select></label><button type="submit">Set next roll</button></form><p id="admin-status" role="status"></p></section>
 <p id="status"></p>
 <ul id="list"></ul>
 <div id="more" hidden><button id="load-older">Load older rolls</button><span id="more-status"></span></div>
@@ -123,6 +137,8 @@ async function load() {
   if (run !== generation) return;
   const owner = session?.user.email === OWNER;
   $('login').hidden = owner; $('filters').hidden = !owner;
+  $('admin-toggle').hidden = !owner;
+  if (!owner) { $('admin-panel').hidden = true; $('admin-toggle').setAttribute('aria-expanded','false'); }
   if (!owner) {
     initializing = false;
     say(session ? 'This account can’t view rolls. Sign in with the owner email.' : '');
@@ -202,6 +218,41 @@ function queueFilter() {
 }
 $('who').oninput = queueFilter;
 $('odds-filter').oninput = queueFilter;
+
+$('admin-toggle').onclick = () => {
+  const panel = $('admin-panel'); panel.hidden = !panel.hidden;
+  $('admin-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+};
+$('gift-form').onsubmit = async e => {
+  e.preventDefault(); const button = e.currentTarget.querySelector('button');
+  const recipientEmail = $('gift-email').value.trim();
+  const multiplier = Number($('gift-multiplier').value);
+  const durationSeconds = Number($('gift-duration').value) * Number($('gift-unit').value);
+  const status = $('admin-status');
+  if (!Number.isInteger(multiplier) || multiplier < 2 || multiplier > 1000000 || !Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > 604800) {
+    status.textContent = 'Use 2–1,000,000× and a duration from 1 second to 7 days.'; return;
+  }
+  button.disabled = true; status.textContent = 'Sending…';
+  try {
+    const { data, error } = await sb.functions.invoke('admin-send-luck-gift', { body: { recipientEmail, multiplier, durationSeconds } });
+    if (error) throw error;
+    if (!data?.success) throw new Error(data?.error || 'Could not send gift.');
+    status.textContent = 'Gift sent to ' + recipientEmail + '.';
+    $('gift-email').value = '';
+  } catch (error) { status.textContent = error.message || 'Could not send gift.'; }
+  finally { button.disabled = false; }
+};
+$('force-form').onsubmit = async e => {
+  e.preventDefault(); const button = e.currentTarget.querySelector('button');
+  const status = $('admin-status'); button.disabled = true; status.textContent = 'Saving…';
+  try {
+    const { error } = await sb.rpc('set_roob_rng_next_roll', { p_email: $('force-email').value.trim(), p_outcome: $('force-rarity').value });
+    if (error) throw error;
+    status.textContent = 'Next roll set.';
+  } catch (error) { status.textContent = error.message || 'Could not set next roll.'; }
+  finally { button.disabled = false; }
+};
+
 load();
 setInterval(refreshNew, 3000);
 </script>
