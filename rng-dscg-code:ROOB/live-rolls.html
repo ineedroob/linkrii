@@ -14,6 +14,7 @@ input,select,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px s
 button{background:var(--go);border-color:var(--go);color:var(--bg);font-weight:600}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .bar input{flex:1;min-width:180px}
+#odds-filter{flex:0 1 120px;min-width:100px}
 ul{list-style:none;padding:0;margin:0}
 li{background:var(--row);border-left:10px solid;border-radius:4px;padding:10px 12px;margin-bottom:6px;display:grid;grid-template-columns:1fr auto;gap:2px 12px}
 li b{font-size:1.15rem}
@@ -34,6 +35,7 @@ li span.on{color:var(--go);font-weight:700}
 </div>
 <div id="filters" class="bar" hidden>
   <select id="rarity" aria-label="Rarity"><option value="">All rarities</option></select>
+  <input id="odds-filter" type="text" inputmode="decimal" placeholder="1 in …" aria-label="Filter by exact odds, 1 in">
   <input id="who" type="search" placeholder="Filter by email" aria-label="Filter by email">
   <button id="out">Sign out</button>
 </div>
@@ -75,6 +77,19 @@ async function load() {
   let q = sb.from('roob_rng_roll_log').select('*').order('id', { ascending: false }).limit(200);
   // ilike with no wildcards = exact match, ignoring case
   if ($('rarity').value) q = q.ilike('rarity', $('rarity').value);
+  const oddsInput = $('odds-filter').value.trim();
+  if (oddsInput) {
+    const valid = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(oddsInput);
+    const amount = Number(oddsInput.replace(/,/g, ''));
+    if (!valid || !Number.isFinite(amount) || amount < 1 || amount > 1e12) {
+      $('list').replaceChildren();
+      return say('Enter a valid 1 in number, such as 1,000.');
+    }
+    const digits = Number.isInteger(amount) ? 0 : 2;
+    const formatted = amount.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const plain = amount.toFixed(digits);
+    q = q.in('odds', [...new Set(['1 in ' + formatted, '1 in ' + plain])]);
+  }
   const who = $('who').value.trim().replace(/[\\%_*]/g, '\\$&');
   if (who) q = q.ilike('email', `%${who}%`);
   const { data, error } = await q;
@@ -101,6 +116,8 @@ async function load() {
 }
 $('rarity').onchange = load;
 $('who').oninput = load;
+let oddsDebounce;
+$('odds-filter').oninput = () => { clearTimeout(oddsDebounce); oddsDebounce = setTimeout(load, 250); };
 load();
 setInterval(() => { if (!document.hidden) load(); }, 3000);
 </script>
