@@ -111,7 +111,7 @@ async function finishRoll(o,result,start){
    ticker=setInterval(()=>{flicker();tick(i++)},25);await wait(260);
  }else await wait(Math.max(0,500-(performance.now()-start)));
  clearInterval(ticker);spinner.className="spinner";show(o,result.claimUrl||null);addInventory(o,result.claimUrl||null,result.voucherId||null);if(result.voucherId){claimButton.hidden=false;claimButton.href="#";claimButton.onclick=e=>{e.preventDefault();openApaiGift(result.voucherId)}}
- if(group!=="none")await revealShatter(o.name,group==="cinematic");
+ if(group==="shatter"||group==="cinematic")await revealShatter(o.name,group==="cinematic");
 }
 async function roll(){if(rolling||!currentSession)return;rolling=true;rollButton.disabled=true;autoSpinButton.disabled=true;claimButton.hidden=true;claimButton.onclick=null;claimButton.removeAttribute("href");message.textContent="";oddsText.textContent="";readout.classList.remove("reveal");const start=performance.now();rollAvailableAt=0;spinner.className="spinner rolling-normal";let i=0;ticker=setInterval(()=>{flicker();tick(i++)},70);
  try{const result=await requestOutcome();await finishRoll(result.outcome,result,start);if(result.claimUrl||result.voucherId){autoSpinRunning=false;autoSpinButton.textContent="Auto-spin";autoSpinButton.classList.remove("running")}}
