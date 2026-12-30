@@ -54,6 +54,7 @@ body{overflow-anchor:none}
 <label>Duration <input id="gift-duration" type="number" min="1" step="1" value="25" required></label>
 <label>Unit <select id="gift-unit"><option value="1">Seconds</option><option value="60">Minutes</option><option value="3600">Hours</option><option value="86400">Days</option></select></label>
 <button type="submit">Send gift</button></form>
+<h3>Gift 250 APAI TOKENS</h3><form id="apai-admin-form"><label>Account email <input id="apai-admin-email" type="email" required></label><button type="submit">Send 250 tokens</button></form>
 <h3>Set next roll</h3><form id="force-form"><label>Account email <input id="force-email" type="email" required></label>
 <label>Rarity <select id="force-rarity"><option value="common">Common</option><option value="uncommon">Uncommon</option><option value="rare">Rare</option><option value="epic">Epic</option><option value="legendary">Legendary</option><option value="mythic">Mythic</option><option value="celestial">Celestial</option><option value="divine">Divine</option><option value="eternal">Eternal</option><option value="secret">Secret</option><option value="transcendent">Transcendent</option><option value="astral">Astral</option><option value="Flushed">Flushed</option><option value="777">777</option><option value="solar">Solar</option><option value="mogged">Mogged</option><option value="verity">Verity</option><option value="nitro_basic">Nitro Basic</option><option value="nitro">Nitro</option><option value="nitro_3_months">Nitro (3 Months)</option><option value="avatar_decor">Avatar Decor</option><option value="name_plate">Name Plate</option></select></label><button type="submit">Set next roll</button></form><p id="admin-status" role="status"></p></section>
 <p id="status"></p>
@@ -256,6 +257,16 @@ $('gift-form').onsubmit = async e => {
     $('gift-email').value = '';
   } catch (error) { status.textContent = error.message || 'Could not send gift.'; }
   finally { button.disabled = false; }
+};
+$('apai-admin-form').onsubmit = async e => {
+  e.preventDefault(); const button=e.currentTarget.querySelector('button'), status=$('admin-status');
+  button.disabled=true; status.textContent='Sending…';
+  try {
+    const {error}=await sb.rpc('gift_roob_apai_tokens',{p_email:$('apai-admin-email').value.trim()});
+    if(error) throw error;
+    status.textContent='250 APAI tokens gifted.'; $('apai-admin-email').value='';
+  } catch(error) { status.textContent=error.message||'Could not send gift.'; }
+  finally { button.disabled=false; }
 };
 $('force-form').onsubmit = async e => {
   e.preventDefault(); const button = e.currentTarget.querySelector('button');
