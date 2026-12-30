@@ -82,7 +82,7 @@ $('out').onclick = async () => { await sb.auth.signOut(); load(); };
 
 const PAGE_SIZE = 200;
 let generation = 0, filters = null, newest = null, oldest = null;
-let count = 0, more = false, loadingOlder = false, refreshing = false, initializing = false;
+let count = 0, totalMatches = null, lastCountAt = 0, more = false, loadingOlder = false, refreshing = false, initializing = false;
 
 function readFilters() {
   const value = $('odds-filter').value.trim();
@@ -100,8 +100,8 @@ function readFilters() {
   const who = $('who').value.trim().replace(/[\\%_*]/g, '\\$&');
   return { rarity: $('rarity').value, odds, who };
 }
-function query(f) {
-  let q = sb.from('roob_rng_roll_log').select('*');
+function query(f, options = {}) {
+  let q = sb.from('roob_rng_roll_log').select('*', options);
   if (f.rarity) q = q.ilike('rarity', f.rarity);
   if (f.odds) q = q.in('odds', f.odds);
   if (f.who) q = q.ilike('email', '%' + f.who + '%');
@@ -125,12 +125,13 @@ function renderRow(row) {
   return li;
 }
 function updateStatus() {
-  say(count ? 'Showing ' + count.toLocaleString() + ' matching rolls.' : 'No matching rolls yet.');
+  const total = totalMatches ?? count;
+  say(total ? 'Showing ' + total.toLocaleString() + ' matching rolls.' : 'No matching rolls yet.');
   $('more').hidden = !more;
 }
 async function load() {
   const run = ++generation;
-  filters = null; newest = oldest = null; count = 0; more = false;
+  filters = null; newest = oldest = null; count = 0; totalMatches = null; lastCountAt = 0; more = false;
   loadingOlder = refreshing = false; initializing = true;
   $('list').replaceChildren(); $('more').hidden = true; $('more-status').textContent = '';
   const { data: { session } } = await sb.auth.getSession();
@@ -148,10 +149,11 @@ async function load() {
   if (!f) { initializing = false; return say('Enter a valid 1 in number, such as 1,000.'); }
   filters = f;
   say('Loading rolls…');
-  const { data, error } = await query(f).order('id', { ascending: false }).limit(PAGE_SIZE);
+  const { data, error, count: total } = await query(f, { count: 'exact' }).order('id', { ascending: false }).limit(PAGE_SIZE);
   if (run !== generation) return;
   initializing = false;
   if (error) { filters = null; return say('Couldn’t load rolls: ' + error.message); }
+  totalMatches = total; lastCountAt = Date.now();
   if (data.length) {
     newest = data[0].id; oldest = data[data.length - 1].id;
     $('list').append(...data.map(renderRow)); count = data.length;
@@ -178,11 +180,17 @@ async function loadOlder() {
     if (run === generation) { loadingOlder = false; $('load-older').disabled = false; }
   }
 }
+async function refreshTotal(run, f) {
+  const { count: total, error } = await query(f, { count: 'exact', head: true });
+  if (run !== generation || error || total === null) return;
+  totalMatches = total; lastCountAt = Date.now(); updateStatus();
+}
 async function refreshNew() {
   if (!filters || initializing || refreshing || document.hidden) return;
   if (newest === null) { await load(); return; }
   const run = generation, f = filters;
   refreshing = true;
+  let changed = false;
   try {
     const { data: { session } } = await sb.auth.getSession();
     if (run !== generation) return;
@@ -191,6 +199,7 @@ async function refreshNew() {
     for (let batch = 0; batch < 5; batch++) {
       const { data, error } = await query(f).gt('id', newest).order('id', { ascending: true }).limit(PAGE_SIZE);
       if (run !== generation || error || !data.length) return;
+      changed = true;
       const before = document.documentElement.scrollHeight;
       $('list').prepend(...data.slice().reverse().map(renderRow));
       newest = data[data.length - 1].id; count += data.length;
@@ -200,7 +209,13 @@ async function refreshNew() {
       if (data.length < PAGE_SIZE) return;
     }
   } finally {
-    if (run === generation) refreshing = false;
+    if (run === generation) {
+      try {
+        if (changed || Date.now() - lastCountAt > 30000) await refreshTotal(run, f);
+      } finally {
+        if (run === generation) refreshing = false;
+      }
+    }
   }
 }
 $('load-older').onclick = loadOlder;
